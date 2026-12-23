@@ -357,3 +357,21 @@ func TestTurnedPicture(t *testing.T) {
 		t.Error("30 degrees does not rise to the right")
 	}
 }
+
+// In a small preview a turned watermark is whole, wherever it is.
+func TestTurnedPreviewWhole(t *testing.T) {
+	black := image.NewRGBA(image.Rect(0, 0, 27, 100))
+	draw.Draw(black, black.Rect, image.Black, image.Point{}, draw.Src)
+	bar := &watermark{w: 27, h: 100, picture: black}
+	for pos := range 9 {
+		// 15 by 54 pixels of the video, so 5 by 17 of the preview.
+		img, _ := bar.over(image.Pt(1920, 1080), 0.3125, placement{preset(pos), 5, 100, false, 90})
+		area := 0
+		for i := 3; i < len(img.Pix); i += 4 {
+			area += int(img.Pix[i])
+		}
+		if area /= 255; area < 84 || area > 86 {
+			t.Errorf("%s: %d of 85 pixels in a picture of %v", positions[pos], area, img.Rect.Size())
+		}
+	}
+}

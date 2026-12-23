@@ -352,6 +352,16 @@ func (a *app) markRect() image.Rectangle {
 	return image.Rectangle{}
 }
 
+// onMark tells whether the point at of the video shown is on the watermark, or
+// within slack of it.
+func (a *app) onMark(at image.Point, slack float64) bool {
+	if a.markRect().Empty() {
+		return false
+	}
+	mark := a.mark.Peek()
+	return a.peekPlacement().holds(a.video.Peek().size, mark.w, mark.h, at, slack)
+}
+
 // rectIn is where the watermark goes in a video of the size frame.
 func (a *app) rectIn(frame image.Point) image.Rectangle {
 	mark := a.mark.Peek()
@@ -544,7 +554,7 @@ func (a *app) draggable(el ui.Element) {
 			int((float64(e.Y)-float64(box.H)/2)/scale)+size.Y/2,
 		)
 		mark := a.markRect()
-		over.Set(!mark.Empty() && !a.busy() && a.peekPlacement().holds(size, a.mark.Peek().w, a.mark.Peek().h, at, slack/scale))
+		over.Set(!a.busy() && a.onMark(at, slack/scale))
 		switch e.Kind {
 		case ui.PointerPress:
 			if e.Button == 0 && over.Peek() {

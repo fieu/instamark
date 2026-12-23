@@ -222,8 +222,8 @@ func turned(w, h, angle float64) (tw, th float64) {
 	return math.Ceil(w*cos + h*sin - less), math.Ceil(h*cos + w*sin - less)
 }
 
-// upright is the watermark's size in a frame before it is turned. It is as at
-// any other angle, but for one that would not fit then.
+// upright is the watermark's size in a frame before it is turned. The angle does
+// not change it, unless the turned watermark would not fit.
 func (p placement) upright(frame image.Point, w, h float64) (rw, rh float64) {
 	fw, fh := float64(frame.X), float64(frame.Y)
 	margin := p.margin(frame)
@@ -255,9 +255,8 @@ func (p placement) holds(frame image.Point, w, h float64, at image.Point, slack 
 }
 
 // place returns the rectangle in a frame that holds the watermark, turned if it
-// is a single one. The preview and the
-// export both use it, so they agree. Its corner is on even pixels, where a
-// video's halved color planes have theirs.
+// is a single one. The preview and the export both use it, so they agree. Its
+// corner is on even pixels, where a video's halved color planes have theirs.
 func (p placement) place(frame image.Point, w, h float64) image.Rectangle {
 	fw, fh := float64(frame.X), float64(frame.Y)
 	rw, rh := p.upright(frame, w, h)
@@ -314,7 +313,10 @@ func (wm *watermark) over(full image.Point, k float64, p placement) (*image.RGBA
 		return wm.draw(r.Size(), p.opacity), r.Min
 	}
 	w, h := p.upright(full, wm.w, wm.h)
-	return turn(wm.draw(whole(w*k, h*k), p.opacity), r.Size(), p.angle), r.Min
+	mark := wm.draw(whole(w*k, h*k), p.opacity)
+	// Rounded at another scale, r may be a pixel too small for it.
+	tw, th := turned(float64(mark.Rect.Dx()), float64(mark.Rect.Dy()), p.angle)
+	return turn(mark, image.Pt(int(tw), int(th)), p.angle), r.Min
 }
 
 // whole is a size in whole pixels, at least one.

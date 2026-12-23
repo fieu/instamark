@@ -158,19 +158,20 @@ func drawArrow(p *ui.Painter, r ui.Rect) {
 // span is what a slider goes over.
 type span struct {
 	lo, hi     float64
+	step       float64 // or 0 for none
 	sign, unit string
 }
 
-func percent(lo float64) span { return span{lo, 100, "%", "percent"} }
+func percent(lo float64) span { return span{lo, 100, 0, "%", "percent"} }
 
-var degrees = span{-maxAngle, maxAngle, "°", "degrees"}
+var degrees = span{-maxAngle, maxAngle, 1, "°", "degrees"} // in steps, so that a drag finds 0 again
 
 func slider(name string, value *ui.Signal[float64], over span) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(26)).Children(func() {
 		ui.Text(name).Style(small, s.Width(54), s.Shrink(0))
 		var bar ui.Element
-		if over == degrees { // in whole ones, so that a drag finds 0 again
-			bar = ui.StepSlider(value, over.lo, over.hi, 1)
+		if over.step > 0 {
+			bar = ui.StepSlider(value, over.lo, over.hi, over.step)
 		} else {
 			bar = ui.Slider(value, over.lo, over.hi)
 		}
@@ -208,7 +209,7 @@ func number(name string, value *ui.Signal[float64], over span) {
 			typed.Set(fmt.Sprintf("%.0f", value.Peek()))
 			typing.Set(true)
 		}).Style(quiet, box, s.Justify(s.End), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
-			ui.Text(func() string { return fmt.Sprintf("%.0f", value.Get()) + over.sign }).Style(small)
+			ui.Text(func() string { return fmt.Sprintf("%d%s", int(math.Round(value.Get())), over.sign) }).Style(small)
 		})
 	})
 }
