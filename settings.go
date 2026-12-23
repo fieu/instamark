@@ -53,7 +53,13 @@ func (a *app) loadSettings(path string) error {
 		return err
 	}
 	a.setLook(st.look)
-	a.limit.Set(valid(limits, st.Limit, ""))
+	limit, custom := valid(limits, st.Limit, ""), false
+	if limit != st.Limit {
+		limit, custom = parseLimit(st.Limit)
+	}
+	a.limit.Set(limit)
+	a.ownLimit.Set(custom)
+	a.typedLimit.Set(limit)
 	if st.Speed == "superfast" || st.Speed == "veryfast" { // there were more once
 		st.Speed = onChip
 	}

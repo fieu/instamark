@@ -105,3 +105,17 @@ func TestSettingsOldSpeeds(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	for saved, want := range map[string]string{
+		"": "", "10": "10", "8": "8", "35": "35", "250": "250",
+		"7": "", "251": "", "0": "", "-35": "", "35.5": "", "35 MB": "", "custom": "", "99999999999999999999": "",
+	} {
+		os.WriteFile(path, []byte(`{"limitMB": "`+saved+`"}`), 0o600)
+		a := newApp()
+		if err := a.loadSettings(path); err != nil || a.limit.Peek() != want {
+			t.Errorf("%q: restored %q, %v, want %q", saved, a.limit.Peek(), err, want)
+		}
+	}
+}

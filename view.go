@@ -92,7 +92,9 @@ type app struct {
 	size                  *ui.Signal[float64]
 	opacity               *ui.Signal[float64]
 	repeat                *ui.Signal[bool]
-	limit                 *ui.Signal[string] // the value of one of limits
+	limit                 *ui.Signal[string] // the value of one of limits, or another number of megabytes
+	ownLimit              *ui.Signal[bool]   // whether it is typed
+	typedLimit            *ui.Signal[string] // as it is typed, which may be no limit
 	speed                 *ui.Signal[string] // and of speeds
 	shadow                *ui.Signal[bool]   // under a text
 	looks                 *ui.Signal[[]savedLook]
@@ -156,6 +158,8 @@ func newApp() *app {
 		opacity:    ui.NewSignal(70.0),
 		repeat:     ui.NewSignal(false),
 		limit:      ui.NewSignal(""),
+		ownLimit:   ui.NewSignal(false),
+		typedLimit: ui.NewSignal(""),
 		speed:      ui.NewSignal(defaultSpeed),
 		shadow:     ui.NewSignal(true),
 		looks:      ui.NewSignalFunc[[]savedLook](nil, nil),

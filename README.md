@@ -36,6 +36,7 @@ The Fast speed encodes with the video chip: VideoToolbox on a Mac; NVENC,
 Quick Sync or AMF on Windows. Where none works, the processor does it
 (`codec.go`).
 
+The file size limit is one of the menu's, or any whole number from 8 to 250 MB.
 With a file size limit, a video is encoded in two passes at the bitrate that
 fills it. The picture, and frame rates above 30, are reduced as far as that
 bitrate needs to look sharp (`fitIn` in `encode.go`). The file's size is
