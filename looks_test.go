@@ -167,7 +167,7 @@ func TestOlderFiles(t *testing.T) {
 	tt.Frame()
 	check := func(name string, repeat bool, angle float64) {
 		t.Helper()
-		if p := a.peekPlacement(); p.repeat != repeat || p.angle != angle || a.outline.Peek() {
+		if p := a.peekPlacement(); p.Repeat != repeat || p.Angle != angle || a.outline.Peek() {
 			t.Errorf("%s is %+v, outline %v", name, p, a.outline.Peek())
 		}
 		if shown := ui.Untrack(a.lookName); shown != name {

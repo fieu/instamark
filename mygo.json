@@ -3,7 +3,7 @@
   "identifier": "com.instamark.app",
   "version": "0.1.0",
   "out": "build",
-  "resources": ["fonts/licenses"],
+  "resources": ["internal/watermark/fonts/licenses"],
   "resourcesExclude": ["icon.png"],
   "windows": { "installerInclude": "installer/windows.nsh" },
   "updates": {

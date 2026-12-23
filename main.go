@@ -7,11 +7,13 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/watermark"
 )
 
 func main() {
 	a := newApp()
-	if err := loadFonts(); err != nil {
+	if err := watermark.LoadFonts(); err != nil {
 		log.Print("fonts: ", err) // their text shows in the system's font
 	}
 	a.play, a.notify, a.starting = playSound, a.showNotification, askToNotify

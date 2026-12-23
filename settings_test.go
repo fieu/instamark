@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"instamark/internal/mediatest"
+	"instamark/internal/watermark"
 )
 
 func TestSettings(t *testing.T) {
@@ -34,7 +35,7 @@ func TestSettings(t *testing.T) {
 	a.text.Set("© Ada")
 	a.font.Set("Pacifico")
 	a.color.Set(s.Hex("#12345678"))
-	a.position.Set(position{x: 0.123, y: 1})
+	a.position.Set(watermark.Position{X: 0.123, Y: 1})
 	a.size.Set(41.5)
 	a.opacity.Set(33)
 	a.repeat.Set(true)
@@ -95,7 +96,7 @@ func TestSettingsDamaged(t *testing.T) {
 	os.WriteFile(path, []byte(`{"x": -4, "y": 9, "size": 1e9, "opacity": -1, "angle": 500, "repeatAngle": -500}`), 0o600)
 	a := newApp()
 	a.loadSettings(path)
-	if got := a.settings(); got.X != 0 || got.Y != 1 || got.Size != 100 || got.Opacity != minOpacity || got.Angle != maxAngle || got.RepeatAngle != -maxAngle {
+	if got := a.settings(); got.X != 0 || got.Y != 1 || got.Size != 100 || got.Opacity != minOpacity || got.Angle != watermark.MaxAngle || got.RepeatAngle != -watermark.MaxAngle {
 		t.Errorf("out of range: %+v", got)
 	}
 }

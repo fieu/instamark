@@ -350,7 +350,7 @@ func (a *app) exportNext(r *run, i int) {
 		it.describe(v)
 		enc := newEncoding(a.limit.Peek(), a.speed.Peek())
 		enc.part = it.trim.Peek()
-		img, at := a.mark.Peek().over(v.size, 1, a.peekPlacement())
+		img, at := a.mark.Peek().Over(v.size, 1, a.peekPlacement())
 		a.start(func(ctx context.Context) (string, error) {
 			return v.export(ctx, ffmpeg, dir, img, at, enc, a.onMain(ctx, progress))
 		}, func(path string, err error) {

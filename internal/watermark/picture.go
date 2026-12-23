@@ -1,4 +1,4 @@
-package main
+package watermark
 
 import (
 	"bytes"
@@ -13,19 +13,20 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// logoTypes are the extensions of the files a watermark can come from.
-var logoTypes = []string{"svg", "png", "jpg", "jpeg", "bmp"}
+// ImageTypes are the extensions of the files a watermark can come from.
+var ImageTypes = []string{"svg", "png", "jpg", "jpeg", "bmp"}
 
 const (
 	maxPicture       = 4000      // pixels along a side, more than a 4K video shows
 	maxPicturePixels = 100 << 20 // that a file may unpack to
 )
 
-var errPictureTooLarge = errors.New("it has too many pixels")
+// ErrTooLarge is the error of a picture too large to read.
+var ErrTooLarge = errors.New("it has too many pixels")
 
-// pictureWatermark reads a PNG, JPG or BMP. The error is image.ErrFormat for
+// fromPicture reads a PNG, JPG or BMP. The error is image.ErrFormat for
 // anything else.
-func pictureWatermark(data []byte) (*watermark, error) {
+func fromPicture(data []byte) (*Watermark, error) {
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -34,7 +35,7 @@ func pictureWatermark(data []byte) (*watermark, error) {
 		return nil, errors.New("it has no size")
 	}
 	if config.Width > maxPicturePixels/config.Height {
-		return nil, errPictureTooLarge
+		return nil, ErrTooLarge
 	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -49,7 +50,7 @@ func pictureWatermark(data []byte) (*watermark, error) {
 	if format == "jpeg" {
 		img = upright(img, orientation(data))
 	}
-	wm := &watermark{w: float64(img.Rect.Dx()), h: float64(img.Rect.Dy()), picture: img}
+	wm := &Watermark{W: float64(img.Rect.Dx()), H: float64(img.Rect.Dy()), picture: img}
 	for max(img.Rect.Dx(), img.Rect.Dy()) > 500 {
 		img = shrink(img, 0.5)
 		wm.smaller = append(wm.smaller, img)

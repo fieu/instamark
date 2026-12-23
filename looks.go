@@ -13,6 +13,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/watermark"
 )
 
 // look is a watermark and where it goes, as files keep it. The image is kept
@@ -46,7 +48,7 @@ type savedLook struct {
 // repeated watermarks had.
 func (l *savedLook) UnmarshalJSON(data []byte) error {
 	type plain savedLook
-	read := plain{look: look{RepeatAngle: defaultRepeatAngle}}
+	read := plain{look: look{RepeatAngle: watermark.DefaultRepeatAngle}}
 	if err := json.Unmarshal(data, &read); err != nil {
 		return err
 	}
@@ -61,7 +63,7 @@ func (a *app) look() look {
 	c, p := a.color.Get(), a.position.Get()
 	l := look{
 		UseImage: a.kind.Get() == imageMark, Text: a.text.Get(), Font: a.font.Get(), Color: fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A), Shadow: a.shadow.Get(),
-		X: p.x, Y: p.y, Inset: p.inset, Size: a.size.Get(), Opacity: a.opacity.Get(), Repeat: a.repeat.Get(),
+		X: p.X, Y: p.Y, Inset: p.Inset, Size: a.size.Get(), Opacity: a.opacity.Get(), Repeat: a.repeat.Get(),
 		Outline: a.outline.Get(), Angle: a.angle.Get(), RepeatAngle: a.repeatAngle.Get(),
 	}
 	if g := a.logo.Get(); g != nil {
@@ -73,18 +75,18 @@ func (a *app) look() look {
 // setLook makes the controls show l. What it has wrong stays as it is.
 func (a *app) setLook(l look) {
 	a.text.Set(l.Text)
-	a.font.Set(fontNamed(l.Font).name)
+	a.font.Set(watermark.FontNamed(l.Font).Name)
 	if c, err := s.ParseHex(l.Color); err == nil {
 		a.color.Set(c)
 	}
 	a.shadow.Set(l.Shadow)
 	a.outline.Set(l.Outline)
-	a.position.Set(position{x: min(1, max(0, l.X)), y: min(1, max(0, l.Y)), inset: l.Inset})
+	a.position.Set(watermark.Position{X: min(1, max(0, l.X)), Y: min(1, max(0, l.Y)), Inset: l.Inset})
 	a.size.Set(min(100, max(minSize, l.Size)))
 	a.opacity.Set(min(100, max(minOpacity, l.Opacity)))
 	a.repeat.Set(l.Repeat)
-	a.angle.Set(min(maxAngle, max(-maxAngle, l.Angle)))
-	a.repeatAngle.Set(min(maxAngle, max(-maxAngle, l.RepeatAngle)))
+	a.angle.Set(min(watermark.MaxAngle, max(-watermark.MaxAngle, l.Angle)))
+	a.repeatAngle.Set(min(watermark.MaxAngle, max(-watermark.MaxAngle, l.RepeatAngle)))
 	if g := a.logo.Peek(); len(l.Image) > 0 && (g == nil || g.name != l.ImageName || !slices.Equal(g.data, l.Image)) {
 		if g, err := newLogo(l.ImageName, l.Image); err == nil {
 			a.logo.Set(g)

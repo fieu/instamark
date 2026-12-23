@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"instamark/internal/ffmpeg"
+	"instamark/internal/watermark"
 )
 
 type phase int
@@ -40,17 +41,17 @@ const (
 type logo struct {
 	name    string
 	data    []byte
-	mark    *watermark
+	mark    *watermark.Watermark
 	warning string
 }
 
 func newLogo(name string, data []byte) (*logo, error) {
-	mark, err := imageWatermark(data)
+	mark, err := watermark.FromImage(data)
 	if err != nil {
 		return nil, err
 	}
 	l := &logo{name: name, data: data, mark: mark}
-	if missing := mark.unsupported(); len(missing) > 0 {
+	if missing := mark.Unsupported(); len(missing) > 0 {
 		l.warning = "Not shown: " + strings.Join(missing, ", ")
 	}
 	return l, nil
@@ -85,7 +86,7 @@ type app struct {
 	font                  *ui.Signal[string] // the name of one of fonts
 	color                 *ui.Signal[s.Color]
 	logo                  *ui.Signal[*logo]
-	position              *ui.Signal[position]
+	position              *ui.Signal[watermark.Position]
 	size                  *ui.Signal[float64]
 	opacity               *ui.Signal[float64]
 	repeat                *ui.Signal[bool]
@@ -96,15 +97,15 @@ type app struct {
 	speed                 *ui.Signal[string]  // and of speeds
 	shadow, outline       *ui.Signal[bool]    // around a text
 	looks                 *ui.Signal[[]savedLook]
-	lastLook              *ui.Signal[string]   // the name of the one used or saved last
-	styleOpen, exportOpen *ui.Signal[bool]     // the folded controls
-	asking                *ui.Signal[bool]     // for the watermark an export lacks
-	source                ui.Element           // the control that takes it
-	undo                  func()               // brings back what was taken away last, or nil
-	edition               int                  // counts the changes that make another export of the videos
-	folder                *ui.Signal[string]   // to save in, or "" for next to the originals
-	lastFolder            *ui.Signal[string]   // the one chosen last
-	mark                  *ui.Memo[*watermark] // nil when there is none yet
+	lastLook              *ui.Signal[string]             // the name of the one used or saved last
+	styleOpen, exportOpen *ui.Signal[bool]               // the folded controls
+	asking                *ui.Signal[bool]               // for the watermark an export lacks
+	source                ui.Element                     // the control that takes it
+	undo                  func()                         // brings back what was taken away last, or nil
+	edition               int                            // counts the changes that make another export of the videos
+	folder                *ui.Signal[string]             // to save in, or "" for next to the originals
+	lastFolder            *ui.Signal[string]             // the one chosen last
+	mark                  *ui.Memo[*watermark.Watermark] // nil when there is none yet
 
 	settingsPath string // where the settings are saved, or "" to not
 	unsaved      bool   // the settings changed since
@@ -155,15 +156,15 @@ func newApp() *app {
 		scanning:    ui.NewSignal(false),
 		kind:        ui.NewSignal(textMark),
 		text:        ui.NewSignal(""),
-		font:        ui.NewSignal(fonts[0].name),
+		font:        ui.NewSignal(watermark.Fonts[0].Name),
 		color:       ui.NewSignal(s.Hex("#ffffff")),
 		logo:        ui.NewSignal[*logo](nil),
-		position:    ui.NewSignal(preset(8)),
+		position:    ui.NewSignal(watermark.Preset(8)),
 		size:        ui.NewSignal(25.0),
 		opacity:     ui.NewSignal(70.0),
 		repeat:      ui.NewSignal(false),
 		angle:       ui.NewSignal(0.0),
-		repeatAngle: ui.NewSignal(defaultRepeatAngle),
+		repeatAngle: ui.NewSignal(watermark.DefaultRepeatAngle),
 		limit:       ui.NewSignal(""),
 		ownLimit:    ui.NewSignal(false),
 		typedLimit:  ui.NewSignal(""),
@@ -197,13 +198,13 @@ func newApp() *app {
 	}
 }
 
-func (a *app) placement() placement {
+func (a *app) placement() watermark.Placement {
 	repeat := a.repeat.Get()
-	return placement{position: a.position.Get(), size: a.size.Get(), opacity: a.opacity.Get(), repeat: repeat, angle: a.angleOf(repeat).Get()}
+	return watermark.Placement{Position: a.position.Get(), Size: a.size.Get(), Opacity: a.opacity.Get(), Repeat: repeat, Angle: a.angleOf(repeat).Get()}
 }
 
 // peekPlacement is placement for where nothing follows its changes.
-func (a *app) peekPlacement() placement { return ui.Untrack(a.placement) }
+func (a *app) peekPlacement() watermark.Placement { return ui.Untrack(a.placement) }
 
 // angleOf is the angle of a repeated watermark, or of a single one.
 func (a *app) angleOf(repeat bool) *ui.Signal[float64] {
@@ -276,7 +277,7 @@ func (a *app) drop(files []string) {
 	a.problem.Set("")
 	var logos, videos []string
 	for _, path := range files {
-		if ofType(path, logoTypes) && !isFolder(path) {
+		if ofType(path, watermark.ImageTypes) && !isFolder(path) {
 			logos = append(logos, path)
 		} else {
 			videos = append(videos, path)
@@ -305,7 +306,7 @@ func (a *app) openLogo(path string) {
 		return
 	}
 	l, err := newLogo(name, data)
-	if errors.Is(err, errPictureTooLarge) {
+	if errors.Is(err, watermark.ErrTooLarge) {
 		a.fail(fmt.Sprintf("“%s” is too large. Choose a smaller image.", name))
 		return
 	}
@@ -342,7 +343,7 @@ func (a *app) chooseVideos() {
 }
 
 func (a *app) chooseLogo() {
-	a.choose("Choose an image", "Images", false, func(paths []string) { a.openLogo(paths[0]) }, logoTypes...)
+	a.choose("Choose an image", "Images", false, func(paths []string) { a.openLogo(paths[0]) }, watermark.ImageTypes...)
 }
 
 // markRect is where the watermark is in the video shown, empty when there is
@@ -361,13 +362,13 @@ func (a *app) onMark(at image.Point, slack float64) bool {
 		return false
 	}
 	mark := a.mark.Peek()
-	return a.peekPlacement().holds(a.video.Peek().size, mark.w, mark.h, at, slack)
+	return a.peekPlacement().Holds(a.video.Peek().size, mark.W, mark.H, at, slack)
 }
 
 // rectIn is where the watermark goes in a video of the size frame.
 func (a *app) rectIn(frame image.Point) image.Rectangle {
 	mark := a.mark.Peek()
-	return a.peekPlacement().place(frame, mark.w, mark.h)
+	return a.peekPlacement().Place(frame, mark.W, mark.H)
 }
 
 var (
@@ -392,9 +393,9 @@ var positions = [9]string{
 func (a *app) view() {
 	a.ctx = ui.Current()
 	a.ctx.SetTheme(theme)
-	a.mark = ui.NewMemo(func() *watermark {
+	a.mark = ui.NewMemo(func() *watermark.Watermark {
 		if a.kind.Get() == textMark {
-			return textWatermark(a.text.Get(), fontNamed(a.font.Get()), a.color.Get(), a.shadow.Get(), a.outline.Get())
+			return watermark.FromText(a.text.Get(), watermark.FontNamed(a.font.Get()), a.color.Get(), a.shadow.Get(), a.outline.Get())
 		}
 		if l := a.logo.Get(); l != nil {
 			return l.mark
@@ -403,8 +404,8 @@ func (a *app) view() {
 	})
 	// A change after an export is the start of another one.
 	type look struct {
-		mark *watermark
-		placement
+		mark *watermark.Watermark
+		watermark.Placement
 		limit, speed, folder string
 	}
 	ui.Watch(func() look { return look{a.mark.Get(), a.placement(), a.limit.Get(), a.speed.Get(), a.folder.Get()} }, func(look, look) { a.changed() })
@@ -468,7 +469,7 @@ func (a *app) nextMark() {
 		}
 		frame := image.NewRGBA(image.Rect(0, 0, 400, 112))
 		draw.Draw(frame, frame.Rect, image.NewUniform(color.RGBA{0x3a, 0x38, 0x40, 0xff}), image.Point{}, draw.Src)
-		return ui.NewBitmap(m.preview(frame, frame.Rect.Size(), placement{position: preset(4), size: 80, opacity: a.opacity.Get()}))
+		return ui.NewBitmap(m.Preview(frame, frame.Rect.Size(), watermark.Placement{Position: watermark.Preset(4), Size: 80, Opacity: a.opacity.Get()}))
 	})
 	ui.Column().Style(s.Align(s.Center), s.Gap(8), s.Margin(18, 0, 0)).Hidden(func() bool { return look.Get() == nil }).Children(func() {
 		ui.Image(func() ui.ImageSource {
@@ -565,7 +566,7 @@ func (a *app) draggable(el ui.Element) {
 			}
 		case ui.PointerMove:
 			if dragging.Peek() {
-				a.position.Set(dragged(at.Sub(held), mark.Size(), size))
+				a.position.Set(watermark.Dragged(at.Sub(held), mark.Size(), size))
 			}
 		case ui.PointerRelease, ui.PointerCancel:
 			dragging.Set(false)
@@ -581,7 +582,7 @@ func (a *app) draggable(el ui.Element) {
 		if e.Mods == ui.Shift {
 			step *= 10
 		}
-		a.position.Set(dragged(mark.Min.Add(by.Mul(step)), mark.Size(), size))
+		a.position.Set(watermark.Dragged(mark.Min.Add(by.Mul(step)), mark.Size(), size))
 		return true
 	}).Style(s.Cursor(func() s.CursorShape {
 		switch {
@@ -596,18 +597,18 @@ func (a *app) draggable(el ui.Element) {
 
 // fontPicker is a ui.Select whose options show in their own fonts.
 func (a *app) fontPicker() {
-	face := func(f font) s.Attr {
-		if f.system() {
+	face := func(f watermark.Font) s.Attr {
+		if f.System() {
 			return s.Of()
 		}
-		return s.Of(s.Font(f.name), s.FontWeight(f.weight))
+		return s.Of(s.Font(f.Name), s.FontWeight(f.Weight))
 	}
 	sel := ui.SelectBase(a.font)
 	sel.Trigger.Label("Font").Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(8),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Radius(theme.Radius),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 		ui.DynamicOn(a.font.Get, func(name string) {
-			ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), face(fontNamed(name)))
+			ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), face(watermark.FontNamed(name)))
 		})
 		ui.Box().Style(s.Width(10), s.Height(10), s.Shrink(0)).Draw(drawArrow)
 	})
@@ -615,11 +616,11 @@ func (a *app) fontPicker() {
 		panel.Style(s.Padding(4), s.Radius(8), s.MinWidth(200), s.Overflow(s.Scroll),
 			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.16)}))
-		for _, f := range fonts {
-			sel.Item(f.name).Label(f.name).Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 10), s.Height(30), s.Shrink(0), s.Radius(5),
+		for _, f := range watermark.Fonts {
+			sel.Item(f.Name).Label(f.Name).Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 10), s.Height(30), s.Shrink(0), s.Radius(5),
 				s.Checked(s.Background(s.Palette.SurfacePressed)),
 				s.Focused(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))).Children(func() {
-				ui.Text(f.name).Style(s.FontSize(16), face(f))
+				ui.Text(f.Name).Style(s.FontSize(16), face(f))
 			})
 		}
 	})

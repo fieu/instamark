@@ -9,6 +9,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/watermark"
 )
 
 // controls are the watermark and where it goes, in sight, and what seldom
@@ -164,7 +166,7 @@ type span struct {
 
 func percent(lo float64) span { return span{lo, 100, 0, "%", "percent"} }
 
-var degrees = span{-maxAngle, maxAngle, 1, "°", "degrees"} // in steps, so that a drag finds 0 again
+var degrees = span{-watermark.MaxAngle, watermark.MaxAngle, 1, "°", "degrees"} // in steps, so that a drag finds 0 again
 
 func slider(name string, value *ui.Signal[float64], over span) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(26)).Children(func() {

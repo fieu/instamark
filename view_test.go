@@ -14,7 +14,15 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"instamark/internal/mediatest"
+	"instamark/internal/watermark"
 )
+
+func TestMain(m *testing.M) {
+	if err := watermark.LoadFonts(); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
 
 const testSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect width="100" height="50" fill="red"/></svg>`
 
@@ -80,14 +88,14 @@ func TestView(t *testing.T) {
 	if disabled(t, tt, "Add Watermark") {
 		t.Error("cannot export with a text")
 	}
-	plain := a.mark.Peek().w / a.mark.Peek().h
+	plain := a.mark.Peek().W / a.mark.Peek().H
 	click(t, tt, "Font")
 	click(t, tt, "Bebas Neue")
-	if now := a.mark.Peek().w / a.mark.Peek().h; a.font.Peek() != "Bebas Neue" || now == plain {
+	if now := a.mark.Peek().W / a.mark.Peek().H; a.font.Peek() != "Bebas Neue" || now == plain {
 		t.Errorf("font %q, proportions %v, were %v", a.font.Peek(), now, plain)
 	}
 	click(t, tt, "Top left")
-	if a.position.Peek() != preset(0) {
+	if a.position.Peek() != watermark.Preset(0) {
 		t.Errorf("position %v", a.position.Peek())
 	}
 	// Drag it by its middle, half the video's width right and a third down.
@@ -271,7 +279,7 @@ func TestTurnAndOutline(t *testing.T) {
 	plain := a.mark.Peek()
 	click(t, tt, "Outline, for a crisp edge")
 	tt.Frame()
-	if !a.outline.Peek() || a.mark.Peek().h <= plain.h {
+	if !a.outline.Peek() || a.mark.Peek().H <= plain.H {
 		t.Error("no outline")
 	}
 
@@ -308,7 +316,7 @@ func TestTurnAndOutline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview, marked, off := a.mark.Peek().preview(original.frame, original.size, a.peekPlacement()), 0, 0
+	preview, marked, off := a.mark.Peek().Preview(original.frame, original.size, a.peekPlacement()), 0, 0
 	for y := range original.size.Y {
 		for x := range original.size.X {
 			if !mediatest.Near(preview.At(x, y), original.frame.At(x, y), 40) {

@@ -10,6 +10,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/watermark"
 )
 
 // settings are the user's choices as the settings file keeps them, for the
@@ -92,7 +94,7 @@ func (a *app) watchSettings() {
 		shadow, outline    bool
 		angle, repeatAngle float64
 		logo               *logo
-		placement
+		watermark.Placement
 		limit, typedLimit, speed, folder, lastFolder, lastLook string
 		ownLimit, styleOpen, exportOpen                        bool
 	}

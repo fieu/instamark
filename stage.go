@@ -7,6 +7,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
+
+	"instamark/internal/watermark"
 )
 
 // titleBar is the top of a column, which moves the window. The window's own
@@ -31,7 +33,7 @@ func (a *app) screen() {
 		if v == nil {
 			return nil
 		}
-		return ui.NewBitmap(a.mark.Get().preview(a.frame.Get(), v.size, a.placement()))
+		return ui.NewBitmap(a.mark.Get().Preview(a.frame.Get(), v.size, a.placement()))
 	})
 	light := ui.NewMemo(func() *ui.Bitmap {
 		if frame := a.frame.Get(); frame != nil {
@@ -115,9 +117,9 @@ func (a *app) positionPicker() {
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 				for col := range 3 {
 					i := row*3 + col
-					here := func() bool { return a.position.Get() == preset(i) }
+					here := func() bool { return a.position.Get() == watermark.Preset(i) }
 					ui.Button("").Label(positions[i]).Tooltip(positions[i]).Checked(here).
-						OnClick(func() { a.position.Set(preset(i)) }).
+						OnClick(func() { a.position.Set(watermark.Preset(i)) }).
 						Style(s.Grow(1), s.Height(s.Fill), s.Padding(0), center, s.BorderWidth(0), s.Background(s.Transparent),
 							s.Checked(s.Background(s.Transparent)), s.Hover(s.Background(s.Palette.SurfaceHover))).
 						Children(func() {

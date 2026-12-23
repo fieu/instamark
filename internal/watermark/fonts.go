@@ -1,4 +1,4 @@
-package main
+package watermark
 
 import (
 	"embed"
@@ -8,15 +8,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// font is a typeface the text can have.
-type font struct {
-	name   string
+// Font is a typeface the text can have.
+type Font struct {
+	Name   string
 	file   string // in fontFiles, or "" for the system's own
-	weight int    // one its file has, as Windows would thicken a lighter one
+	Weight int    // one its file has, as Windows would thicken a lighter one
 }
 
-// fonts are the typefaces to choose from, from Google Fonts but the first.
-var fonts = []font{
+// Fonts are the typefaces to choose from, from Google Fonts but the first.
+var Fonts = []Font{
 	{"System", "", 600},
 	{"Montserrat", "Montserrat", 600},
 	{"Poppins", "Poppins", 600},
@@ -36,41 +36,42 @@ var fonts = []font{
 //go:embed fonts/*.ttf
 var fontFiles embed.FS
 
-// loadFonts makes the fonts known to the text system, once.
-var loadFonts = sync.OnceValue(func() error {
-	for _, f := range fonts {
-		if f.system() {
+// LoadFonts makes the fonts known to the text system, once.
+var LoadFonts = sync.OnceValue(func() error {
+	for _, f := range Fonts {
+		if f.System() {
 			continue
 		}
 		data, err := fontFiles.ReadFile("fonts/" + f.file + ".ttf")
 		if err != nil {
 			return err
 		}
-		if err := ui.RegisterFont(data, f.name); err != nil {
-			return fmt.Errorf("%s: %w", f.name, err)
+		if err := ui.RegisterFont(data, f.Name); err != nil {
+			return fmt.Errorf("%s: %w", f.Name, err)
 		}
 	}
 	return nil
 })
 
-// fontNamed returns the font called name, or the system's if there is none.
-func fontNamed(name string) font {
-	for _, f := range fonts {
-		if f.name == name {
+// FontNamed returns the font called name, or the system's if there is none.
+func FontNamed(name string) Font {
+	for _, f := range Fonts {
+		if f.Name == name {
 			return f
 		}
 	}
-	return fonts[0]
+	return Fonts[0]
 }
 
-func (f font) system() bool { return f.file == "" }
+// System tells whether the font is the system's own.
+func (f Font) System() bool { return f.file == "" }
 
 // family is the font as a CSS font-family, with the system's for the letters
 // it lacks.
-func (f font) family() string {
+func (f Font) family() string {
 	const system = "system-ui, sans-serif"
-	if f.system() {
+	if f.System() {
 		return system
 	}
-	return "'" + f.name + "', " + system
+	return "'" + f.Name + "', " + system
 }
