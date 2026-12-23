@@ -169,6 +169,19 @@ In PowerShell:
 $env:INSTAMARK_DOWNLOAD = 1; go test -run RealDownload .
 ```
 
+### Social preview
+
+`docs/social/card.png` is the picture that links to this repo show. To change it,
+edit `card.mjs` there and make it again, which needs [Node.js](https://nodejs.org):
+
+```sh
+cd docs/social
+npm ci
+npm run make
+```
+
+Then upload it on GitHub, under Settings → General → Social preview.
+
 ### Where things are
 
 | | |
