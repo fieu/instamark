@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"math"
 	"os"
 	"path/filepath"
@@ -81,23 +83,28 @@ type app struct {
 	remaining *ui.Signal[string]      // the time an export still takes, or ""
 	retry     *ui.Signal[bool]        // whether ffmpeg is still to be found
 
-	kind       *ui.Signal[int]
-	text       *ui.Signal[string]
-	font       *ui.Signal[string] // the name of one of fonts
-	color      *ui.Signal[s.Color]
-	logo       *ui.Signal[*logo]
-	position   *ui.Signal[position]
-	size       *ui.Signal[float64]
-	opacity    *ui.Signal[float64]
-	repeat     *ui.Signal[bool]
-	limit      *ui.Signal[string] // the value of one of limits
-	speed      *ui.Signal[string] // and of speeds
-	shadow     *ui.Signal[bool]   // under a text
-	looks      *ui.Signal[[]savedLook]
-	lastLook   *ui.Signal[string]   // the name of the one used or saved last
-	folder     *ui.Signal[string]   // to save in, or "" for next to the originals
-	lastFolder *ui.Signal[string]   // the one chosen last
-	mark       *ui.Memo[*watermark] // nil when there is none yet
+	kind                  *ui.Signal[int]
+	text                  *ui.Signal[string]
+	font                  *ui.Signal[string] // the name of one of fonts
+	color                 *ui.Signal[s.Color]
+	logo                  *ui.Signal[*logo]
+	position              *ui.Signal[position]
+	size                  *ui.Signal[float64]
+	opacity               *ui.Signal[float64]
+	repeat                *ui.Signal[bool]
+	limit                 *ui.Signal[string] // the value of one of limits
+	speed                 *ui.Signal[string] // and of speeds
+	shadow                *ui.Signal[bool]   // under a text
+	looks                 *ui.Signal[[]savedLook]
+	lastLook              *ui.Signal[string]   // the name of the one used or saved last
+	styleOpen, exportOpen *ui.Signal[bool]     // the folded controls
+	asking                *ui.Signal[bool]     // for the watermark an export lacks
+	source                ui.Element           // the control that takes it
+	undo                  func()               // brings back what was taken away last, or nil
+	edition               int                  // counts the changes that make another export of the videos
+	folder                *ui.Signal[string]   // to save in, or "" for next to the originals
+	lastFolder            *ui.Signal[string]   // the one chosen last
+	mark                  *ui.Memo[*watermark] // nil when there is none yet
 
 	settingsPath string // where the settings are saved, or "" to not
 	unsaved      bool   // the settings changed since
@@ -118,6 +125,7 @@ type app struct {
 	// they do nothing.
 	play     func(sound)
 	reveal   func(paths []string) error // in the file manager
+	copyFile func(path string) error    // to the clipboard
 	notify   func(title, body string)
 	starting func()                 // an export starts
 	showWork func(mygo.ProgressBar) // on the app's icon
@@ -152,11 +160,15 @@ func newApp() *app {
 		shadow:     ui.NewSignal(true),
 		looks:      ui.NewSignalFunc[[]savedLook](nil, nil),
 		lastLook:   ui.NewSignal(""),
+		styleOpen:  ui.NewSignal(false),
+		exportOpen: ui.NewSignal(false),
+		asking:     ui.NewSignal(false),
 		folder:     ui.NewSignal(""),
 		lastFolder: ui.NewSignal(""),
 		cancel:     func() {},
 		play:       func(sound) {},
 		reveal:     func([]string) error { return nil },
+		copyFile:   func(string) error { return nil },
 		notify:     func(string, string) {},
 		starting:   func() {},
 		showWork:   func(mygo.ProgressBar) {},
@@ -359,6 +371,8 @@ func (a *app) view() {
 	ui.Watch(func() look { return look{a.mark.Get(), a.placement(), a.limit.Get(), a.speed.Get(), a.folder.Get()} }, func(look, look) { a.changed() })
 
 	a.watchSettings()
+	a.shortcuts()
+	ui.Watch(func() bool { return a.mark.Get() == nil }, func(bool, bool) { a.asking.Set(false) })
 	ui.Watch(a.at.Get, func(float64, float64) { a.seek() })
 	ui.Watch(a.work, func(now, _ mygo.ProgressBar) { a.showWork(now) })
 
@@ -396,18 +410,40 @@ func (a *app) emptyView(over *ui.Signal[bool]) {
 			})).Children(func() {
 			ui.Text("Drop videos here").Style(heading(34))
 			ui.Text("Add a text or image watermark and save copies. Your originals stay as they are.").Style(muted, s.TextAlign(s.Center))
-			ui.PrimaryButton("Choose Videos…").OnClick(a.chooseVideos).Style(primary, s.Padding(0, 24))
-			ui.Text(func() string {
-				if l := a.logo.Get(); l != nil {
-					return "Watermark: " + l.name
-				}
-				return ""
-			}).Style(small).Hidden(func() bool { return a.logo.Get() == nil })
+			ui.PrimaryButton("Choose Videos…").Tooltip(withKey("Choose videos", ui.KeyO)).OnClick(a.chooseVideos).Style(primary, s.Padding(0, 24))
+			a.nextMark()
 			a.problemText()
 			ui.Button("Try Again").OnClick(func() { a.show(a.items.Peek()[0]) }).
 				Hidden(func() bool { return !a.retry.Get() })
 		})
 		credit()
+	})
+}
+
+// nextMark shows the watermark that the next videos get.
+func (a *app) nextMark() {
+	look := ui.NewMemo(func() *ui.Bitmap {
+		m := a.mark.Get()
+		if m == nil {
+			return nil
+		}
+		frame := image.NewRGBA(image.Rect(0, 0, 400, 112))
+		draw.Draw(frame, frame.Rect, image.NewUniform(color.RGBA{0x3a, 0x38, 0x40, 0xff}), image.Point{}, draw.Src)
+		return ui.NewBitmap(m.preview(frame, frame.Rect.Size(), placement{position: preset(4), size: 80, opacity: a.opacity.Get()}))
+	})
+	ui.Column().Style(s.Align(s.Center), s.Gap(8), s.Margin(18, 0, 0)).Hidden(func() bool { return look.Get() == nil }).Children(func() {
+		ui.Image(func() ui.ImageSource {
+			if b := look.Get(); b != nil {
+				return b
+			}
+			return nil
+		}).Label("Your watermark").Style(s.Width(200), s.Height(56), s.Radius(8))
+		ui.Text(func() string {
+			if name := a.lookName(); name != "" {
+				return "Your watermark: " + name
+			}
+			return "Your watermark"
+		}).Style(small)
 	})
 }
 
@@ -442,13 +478,19 @@ func (a *app) editor() {
 		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Shrink(0), s.Background(s.Palette.Border))
 		ui.Column().Style(panel).Children(func() {
 			titleBar(true, func() {})
-			// In a low window the controls scroll, and the buttons stay in view.
-			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Padding(0, 20, 16), s.Gap(14)).Disabled(a.busy).Children(a.controls)
-			})
-			ui.Column().Style(s.Padding(12, 20, 20), s.Gap(12)).Children(func() {
-				a.problemText()
-				ui.Dynamic(a.footer)
+			ui.DynamicOn(func() bool { return a.phase.Get() == saved }, func(finished bool) {
+				if finished {
+					a.finishedView()
+					return
+				}
+				// In a low window the controls scroll, and the buttons stay in view.
+				ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+					ui.Column().Style(s.Padding(0, 20, 16), s.Gap(16)).Disabled(a.busy).Children(a.controls)
+				})
+				ui.Column().Style(s.Padding(12, 20, 20), s.Gap(12)).Children(func() {
+					a.problemText()
+					ui.Dynamic(a.footer)
+				})
 			})
 		})
 	})
@@ -489,6 +531,19 @@ func (a *app) draggable(el ui.Element) {
 		case ui.PointerRelease, ui.PointerCancel:
 			dragging.Set(false)
 		}
+	}).Focusable().OnKey(func(e ui.KeyEvent) bool {
+		by := map[ui.Key]image.Point{ui.KeyLeft: {X: -1}, ui.KeyRight: {X: 1}, ui.KeyUp: {Y: -1}, ui.KeyDown: {Y: 1}}[e.Key]
+		mark := a.markRect()
+		if by == (image.Point{}) || e.Mods&^ui.Shift != 0 || mark.Empty() || ui.Untrack(a.busy) {
+			return false
+		}
+		size := a.video.Peek().size
+		step := max(2, max(size.X, size.Y)/400*2) // even, as a watermark's corner is
+		if e.Mods == ui.Shift {
+			step *= 10
+		}
+		a.position.Set(dragged(mark.Min.Add(by.Mul(step)), mark.Size(), size))
+		return true
 	}).Style(s.Cursor(func() s.CursorShape {
 		switch {
 		case dragging.Get():
@@ -500,54 +555,6 @@ func (a *app) draggable(el ui.Element) {
 	}))
 }
 
-func (a *app) controls() {
-	group("Watermark", func() {
-		a.savedLooks()
-		ui.Segmented(a.kind, "Text", "Image").FillEqually().Label("Watermark type")
-		ui.Dynamic(func() {
-			if a.kind.Get() == textMark {
-				ui.Column().Style(s.Gap(8)).Children(func() {
-					ui.TextInput(a.text).Placeholder("Your watermark").Label("Watermark text").AutoFocus()
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						a.fontPicker()
-						ui.ColorWell(a.color).Label("Text color")
-					})
-					ui.Checkbox(a.shadow, "Shadow, to stand out on any video")
-				})
-				return
-			}
-			ui.Column().Style(s.Gap(6)).Children(func() {
-				ui.Button(func() string {
-					if l := a.logo.Get(); l != nil {
-						return l.name
-					}
-					return "Choose Image…"
-				}).OnClick(a.chooseLogo)
-				ui.Text(func() string {
-					if l := a.logo.Get(); l != nil {
-						return l.warning
-					}
-					return "SVG, PNG, JPG or BMP. You can also drop one on the window."
-				}).Style(small).Hidden(func() bool { l := a.logo.Get(); return l != nil && l.warning == "" })
-			})
-		})
-	})
-	rule()
-	group("Placement", func() {
-		ui.Text("Pick a place, or drag it on the video.").Style(small, s.Margin(-6, 0, 0))
-		a.positionPicker()
-		ui.Checkbox(a.repeat, "Repeat across the video")
-		slider("Size", a.size, minSize)
-		slider("Opacity", a.opacity, minOpacity)
-	})
-	rule()
-	group("Export", func() {
-		menu("File size", a.limit, limits, "Smaller files are for sharing, on Discord or WhatsApp for example. The picture shrinks as far as it must to stay sharp.")
-		menu("Speed", a.speed, speeds, "Taking more time over a video makes it look better at the same file size. The video chip is quickest, but its files are larger. Without one, and for a limited file size, the processor does the work.")
-		a.saveTo()
-	})
-}
-
 // fontPicker is a ui.Select whose options show in their own fonts.
 func (a *app) fontPicker() {
 	face := func(f font) s.Attr {
@@ -557,17 +564,13 @@ func (a *app) fontPicker() {
 		return s.Of(s.Font(f.name), s.FontWeight(f.weight))
 	}
 	sel := ui.SelectBase(a.font)
-	sel.Trigger.Label("Font").Style(s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 10), s.Gap(8),
+	sel.Trigger.Label("Font").Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 10), s.Gap(8),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Radius(theme.Radius),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 		ui.DynamicOn(a.font.Get, func(name string) {
 			ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), face(fontNamed(name)))
 		})
-		ui.Box().Style(s.Width(10), s.Height(10), s.Shrink(0)).Draw(func(p *ui.Painter, r ui.Rect) { // ui.Select's arrow
-			var arrow ui.Path
-			arrow.MoveTo(r.X+r.W*0.1, r.Y+r.H*0.3).LineTo(r.X+r.W*0.5, r.Y+r.H*0.7).LineTo(r.X+r.W*0.9, r.Y+r.H*0.3)
-			p.StrokePath(&arrow, 1.5, s.Palette.TextMuted)
-		})
+		ui.Box().Style(s.Width(10), s.Height(10), s.Shrink(0)).Draw(drawArrow)
 	})
 	sel.Popup(func(panel ui.Element) {
 		panel.Style(s.Padding(4), s.Radius(8), s.MinWidth(200), s.Overflow(s.Scroll),
@@ -597,14 +600,6 @@ func menu(name string, value *ui.Signal[string], choices []choice, tip string) {
 	})
 }
 
-func slider(name string, value *ui.Signal[float64], lo float64) {
-	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text(name).Style(small, s.Width(54), s.Shrink(0))
-		ui.Slider(value, lo, 100).Label(name).Style(s.Grow(1), s.MinWidth(0))
-		ui.Textf("%.0f%%", value).Style(small, s.Width(36), s.Shrink(0), s.TextAlign(s.End))
-	})
-}
-
 func (a *app) footer() {
 	switch a.phase.Get() {
 	case exporting:
@@ -618,39 +613,44 @@ func (a *app) footer() {
 			ui.ProgressBar(a.progress).Label("Adding watermark")
 			ui.Button("Cancel").OnClick(a.stopWork)
 		})
-	case saved:
-		ui.Column().Style(s.Gap(10)).Children(func() {
-			out, bad := a.exported(), a.left()
-			title, detail := fmt.Sprintf("%d videos saved", len(out)), a.where()
-			switch {
-			case bad > 0:
-				title = fmt.Sprintf("%d of %d videos saved", len(out), len(out)+bad)
-			case len(out) == 1:
-				title, detail = "Video saved", filepath.Base(out[0])
-			}
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-				if bad == 0 {
-					tick()
-				}
-				ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
-					ui.Text(title).Style(heading(14))
-					ui.Text(detail).Style(small)
-				})
-			})
-			ui.PrimaryButton(revealLabel()).OnClick(func() { a.revealAll(a.exported()...) }).Style(primary)
-			if bad > 0 {
-				ui.Button("Try Failed Again").OnClick(a.export)
-			}
-			ui.Button("New Videos").OnClick(a.reset)
-		})
 	default:
-		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.PrimaryButton(func() string {
-				if n := a.left(); n > 1 {
-					return fmt.Sprintf("Add Watermark to %d Videos", n)
-				}
-				return "Add Watermark"
-			}).Disabled(func() bool { return a.mark.Get() == nil || a.left() == 0 }).OnClick(a.export).Style(primary)
-		})
+		ui.PrimaryButton(func() string {
+			if n := a.left(); n > 1 {
+				return fmt.Sprintf("Add Watermark to %d Videos", n)
+			}
+			return "Add Watermark"
+		}).Tooltip(withKey("Save copies with the watermark", ui.KeyEnter)).
+			Disabled(func() bool { return a.left() == 0 }).OnClick(a.export).Style(primary)
 	}
+}
+
+// finishedView takes the place of the controls once the videos are saved.
+func (a *app) finishedView() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Justify(s.Center), s.Gap(10), s.Padding(20)).Children(func() {
+		out, bad := a.exported(), ui.Untrack(a.left)
+		title, detail := fmt.Sprintf("%d videos saved", len(out)), ui.Untrack(a.where)
+		switch {
+		case bad > 0:
+			title = fmt.Sprintf("%d of %d videos saved", len(out), len(out)+bad)
+		case len(out) == 1:
+			title, detail = "Video saved", filepath.Base(out[0])
+		}
+		ui.Column().Style(s.Align(s.Center), s.Gap(8), s.Margin(0, 0, 14)).Children(func() {
+			if bad == 0 {
+				tick()
+			}
+			ui.Text(title).Style(heading(18), s.TextAlign(s.Center))
+			ui.Text(detail).Style(small, s.TextAlign(s.Center))
+			ui.Text(a.problem).Style(danger, s.TextAlign(s.Center)).Hidden(func() bool { return a.problem.Get() == "" })
+		})
+		ui.PrimaryButton(revealLabel()).OnClick(func() { a.revealAll(a.exported()...) }).Style(primary)
+		if len(out) == 1 {
+			a.copyButton(out[0])
+		}
+		if bad > 0 {
+			ui.Button("Try Failed Again").OnClick(a.export).Style(s.Height(34))
+		}
+		ui.Button("New Videos").OnClick(a.reset).Style(s.Height(34))
+		ui.Link("Change watermark", "").OnClick(a.changed).Style(s.FontSize(12), s.AlignSelf(s.Center), s.Margin(6, 0, 0))
+	})
 }

@@ -40,6 +40,8 @@ func batch(t *testing.T, sizes map[string]string, names ...string) (*app, *ui.Te
 	a.play = func(s sound) { heard = append(heard, string(s)) }
 	a.notify = func(title, body string) { heard = append(heard, title+": "+body) }
 	a.text.Set("© Ada")
+	a.styleOpen.Set(true)
+	a.exportOpen.Set(true)
 	tt := ui.NewTester(a.view, 940, 620)
 	tt.DropFiles(ui.Point{X: 400, Y: 300}, paths...)
 	settle(t, a, tt)
@@ -189,10 +191,10 @@ func TestBatchList(t *testing.T) {
 	click(t, tt, "a.mp4")
 	wait("a.mp4")
 	click(t, tt, "Remove c.mp4")
-	if !tt.HasExactText("Add Watermark") || !tt.HasExactText("1 video") {
+	if !tt.HasExactText("Add Watermark") || tt.HasText("1 video") {
 		t.Errorf("texts %q with one video left", tt.Texts())
 	}
-	click(t, tt, "Clear")
+	click(t, tt, "Remove the video")
 	if !tt.HasText("Drop videos here") || len(a.items.Peek()) != 0 {
 		t.Errorf("texts %q after clearing", tt.Texts())
 	}
@@ -232,6 +234,7 @@ func TestBatchCanceled(t *testing.T) {
 		t.Errorf("heard %q, want %q", heard, want)
 	}
 	// With another look, they all are to be exported again.
+	click(t, tt, "Change watermark")
 	click(t, tt, "Top left")
 	if !tt.HasText("Add Watermark to 3 Videos") {
 		t.Errorf("texts %q after a change", tt.Texts())
@@ -306,6 +309,8 @@ func TestBatchFolder(t *testing.T) {
 	}
 
 	// The menu goes back and forth.
+	click(t, tt, "Change watermark")
+	tt.Frame()
 	choose := func(option string) {
 		t.Helper()
 		tt.Scroll(ui.Point{X: 800, Y: 300}, 0, 1000)

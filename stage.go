@@ -103,14 +103,6 @@ func glow(frame *image.RGBA) *image.RGBA {
 	return img
 }
 
-// group is a part of the controls under a heading.
-func group(name string, content func()) {
-	ui.Column().Style(s.Gap(10)).Children(func() {
-		ui.Text(name).Style(heading(13))
-		content()
-	})
-}
-
 func rule() {
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Shrink(0), s.Background(s.Palette.Border))
 }
@@ -118,8 +110,7 @@ func rule() {
 // positionPicker is a small picture of the video with the places for a
 // watermark.
 func (a *app) positionPicker() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(88), s.Padding(4), s.Radius(corner), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
-		Disabled(a.repeat).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(88), s.Padding(4), s.Radius(corner), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border)).Children(func() {
 		for row := range 3 {
 			ui.Row().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 				for col := range 3 {

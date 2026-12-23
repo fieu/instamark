@@ -45,7 +45,7 @@ func TestSeek(t *testing.T) {
 	ffmpeg := testFFmpeg(t)
 	path := redThenBlue(t, ffmpeg, "a.mp4")
 	a, tt, dir := batch(t, map[string]string{"b.mp4": "320x180"}, "b.mp4")
-	click(t, tt, "Clear")
+	click(t, tt, "Remove the video")
 	tt.DropFiles(ui.Point{X: 400, Y: 300}, path)
 	settle(t, a, tt)
 	wait := func(want color.Color) {

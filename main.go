@@ -16,6 +16,7 @@ func main() {
 	}
 	a.play, a.notify, a.starting = playSound, a.showNotification, askToNotify
 	a.reveal = revealFiles
+	a.copyFile = func(path string) error { return mygo.Clipboard.WriteFiles(path) }
 	a.showWork = func(p mygo.ProgressBar) {
 		if a.win != nil {
 			a.win.SetProgressBar(p)

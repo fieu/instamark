@@ -23,12 +23,16 @@ The watermark and its settings are saved as they change, in `settings.json` in
 the app's data directory, and restored on the next launch. Watermarks saved under
 a name are in `watermarks.json` beside it.
 
+⌘O adds videos, ⌘Return exports, ⌘Z brings back what was last removed or deleted,
+and the arrow keys nudge the watermark once the preview is clicked, ten times as
+far with Shift. On Windows it is Ctrl instead of ⌘.
+
 Exports are H.264 and AAC in an `.mp4`, named `<video>-instamark.mp4`. HDR videos
 (HLG and PQ) stay HDR, as 10-bit HEVC. With a file size limit, or an ffmpeg
 without `libx265`, they become ordinary H.264 ones (`hdr.go`). Dolby Vision's
 extra data is not kept.
 
-The fastest speed encodes with the video chip: VideoToolbox on a Mac; NVENC,
+The Fast speed encodes with the video chip: VideoToolbox on a Mac; NVENC,
 Quick Sync or AMF on Windows. Where none works, the processor does it
 (`codec.go`).
 

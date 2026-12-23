@@ -113,19 +113,72 @@ func (a *app) saveLook(name string) {
 		return
 	}
 	l := savedLook{name, ui.Untrack(a.look).essential()}
-	looks := slices.Clone(a.looks.Peek())
-	if i := slices.IndexFunc(looks, func(l savedLook) bool { return l.Name == name }); i >= 0 {
+	before := a.looks.Peek()
+	looks := slices.Clone(before)
+	i := slices.IndexFunc(looks, func(l savedLook) bool { return l.Name == name })
+	if i >= 0 {
 		looks[i] = l
 	} else {
 		looks = append(looks, l)
 	}
 	a.lastLook.Set(name)
 	a.keepLooks(looks)
+	if i >= 0 {
+		a.offerUndo("“"+name+"” updated", func() { a.keepLooks(before) })
+	}
 }
 
 // deleteLook forgets a saved look. The controls go on showing it.
 func (a *app) deleteLook(name string) {
-	a.keepLooks(slices.DeleteFunc(slices.Clone(a.looks.Peek()), func(l savedLook) bool { return l.Name == name }))
+	before := a.looks.Peek()
+	a.lastLook.Set("")
+	a.keepLooks(slices.DeleteFunc(slices.Clone(before), func(l savedLook) bool { return l.Name == name }))
+	a.offerUndo("“"+name+"” deleted", func() {
+		a.lastLook.Set(name)
+		a.keepLooks(before)
+	})
+}
+
+func (a *app) renameLook(old, name string) {
+	if name = strings.TrimSpace(name); name == "" || a.hasLook(name) {
+		return
+	}
+	looks := slices.Clone(a.looks.Peek())
+	for i := range looks {
+		if looks[i].Name == old {
+			looks[i].Name = name
+		}
+	}
+	a.lastLook.Set(name)
+	a.keepLooks(looks)
+}
+
+func (a *app) hasLook(name string) bool {
+	return slices.ContainsFunc(a.looks.Get(), func(l savedLook) bool { return l.Name == name })
+}
+
+// shownLook is the saved look the controls show, or "", and whether it was
+// changed since. Of two that are the same, it is the one used last.
+func (a *app) shownLook() (name string, edited bool) {
+	now, last := a.look().essential(), a.lastLook.Get()
+	for _, l := range a.looks.Get() {
+		if reflect.DeepEqual(l.look, now) && (name == "" || l.Name == last) {
+			name = l.Name
+		}
+	}
+	if name == "" && last != "" && a.hasLook(last) {
+		return last, true
+	}
+	return name, false
+}
+
+// lookName is how the window calls the look the controls show, or "".
+func (a *app) lookName() string {
+	name, edited := a.shownLook()
+	if edited {
+		name += ", edited"
+	}
+	return name
 }
 
 // looksPath is a file of its own, as the settings are written at every change.
@@ -163,95 +216,115 @@ func (a *app) loadLooks() error {
 	return nil
 }
 
-// savedLooks is the row to choose a saved look from, and to save or delete one.
-func (a *app) savedLooks() {
-	// The name of the look shown, or "" when it is not saved. Of two that are
-	// the same, it is the one used last.
-	shown := ui.NewMemo(func() string {
-		now, name := a.look().essential(), ""
-		for _, l := range a.looks.Get() {
-			if reflect.DeepEqual(l.look, now) && (name == "" || l.Name == a.lastLook.Get()) {
-				name = l.Name
-			}
-		}
-		return name
-	})
-	chosen := ui.NewSignal(shown.Peek())
-	ui.Watch(shown.Get, func(name, _ string) { chosen.Set(name) })
-	ui.Watch(chosen.Get, func(name, _ string) {
-		if name != shown.Peek() {
-			a.useLook(name)
-			chosen.Set(shown.Peek())
-		}
-	})
-	naming, name := ui.NewSignal(false), ui.NewSignal("")
-	save := func() {
-		if strings.TrimSpace(name.Peek()) != "" {
-			a.saveLook(name.Peek())
-			naming.Set(false)
-		}
+// What the field in place of the header names.
+type naming int
+
+const (
+	nothing naming = iota
+	newLook
+	renamed
+)
+
+// lookHeader is the heading over the watermark: the menu of the saved looks
+// once there are any, and what there is to do with the one shown.
+func (a *app) lookHeader() {
+	doing, name := ui.NewSignal(nothing), ui.NewSignal("")
+	ask := func(what naming, suggested string) {
+		name.Set(suggested)
+		doing.Set(what)
 	}
-	has := func() bool { return len(a.looks.Get()) > 0 }
-	ui.DynamicOn(naming.Get, func(now bool) {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			if now {
-				ui.TextInput(name).Placeholder("Name, such as YouTube").MaxLength(maxLookName).OnSubmit(save).
-					Label("Name of the watermark").AutoFocus().OnKey(func(e ui.KeyEvent) bool {
-					if e.Key != ui.KeyEscape {
-						return false
-					}
-					naming.Set(false)
-					return true
-				}).Style(s.Grow(1), s.MinWidth(0))
-				ui.PrimaryButton(func() string {
-					if slices.ContainsFunc(a.looks.Get(), func(l savedLook) bool { return l.Name == strings.TrimSpace(name.Get()) }) {
-						return "Replace"
-					}
-					return "Save"
-				}).Label("Save the watermark").Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" }).OnClick(save).Style(s.Shrink(0))
-				ui.Button("✕").Label("Do not save").OnClick(func() { naming.Set(false) }).Style(quiet, s.Width(28), s.Padding(0))
+	ui.DynamicOn(doing.Get, func(what naming) {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(30)).Children(func() {
+			if what != nothing {
+				a.nameField(what, name, func() { doing.Set(nothing) })
 				return
 			}
-			ui.Show(has, func() {
-				ui.SelectNamed(chosen, func() []string {
-					var names []string
-					if shown.Get() == "" {
-						names = append(names, "")
-					}
-					for _, l := range a.looks.Get() {
-						names = append(names, l.Name)
-					}
-					return names
-				}, func(name string) string {
-					if name == "" {
-						return "Saved watermarks"
-					}
-					return name
-				}).Label("Saved watermarks").Style(s.Grow(1), s.MinWidth(0))
-			})
-			ui.DynamicOn(shown.Get, func(saved string) {
-				if saved != "" {
-					ui.Button("Delete").Label("Delete “" + saved + "”").Tooltip("Delete this saved watermark").
-						OnClick(func() { a.deleteLook(saved) }).Style(s.Shrink(0))
+			ui.DynamicOn(func() bool { return len(a.looks.Get()) > 0 }, func(some bool) {
+				if !some {
+					ui.Text("Watermark").Style(heading(13), s.Grow(1))
 					return
 				}
-				ui.Button(func() string {
-					if has() {
-						return "Save…"
+				ui.Button("").Label("Saved watermarks").Tooltip("Your saved watermarks").Style(quiet, s.Padding(0, 6), s.Margin(0, 0, 0, -6), s.MinWidth(0), s.Shrink(1), s.Gap(7), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
+					ui.Text(func() string {
+						if name := a.lookName(); name != "" {
+							return name
+						}
+						return "Watermark"
+					}).Style(heading(13), s.MaxLines(1), s.MinWidth(0))
+					ui.Box().Style(s.Width(10), s.Height(10), s.Shrink(0)).Draw(drawArrow)
+				}).PopoverMenuButton(func(m *ui.Menu) {
+					shown, edited := a.shownLook()
+					for _, l := range a.looks.Get() {
+						m.Item(l.Name).Checked(l.Name == shown && !edited).OnClick(func() { a.useLook(l.Name) })
 					}
-					return "Save This Watermark…"
-				}).Label("Save this watermark").Tooltip("Keep the watermark, its place and its size under a name, to use again.").
-					Disabled(func() bool { return a.mark.Get() == nil }).
-					OnClick(func() {
-						name.Set(a.lastLook.Peek())
-						naming.Set(true)
-					}).Style(s.Grow(func() float32 {
-					if has() {
-						return 0
+					m.Separator()
+					m.Item("Save as New…").Disabled(a.mark.Get() == nil).OnClick(func() { ask(newLook, "") })
+					if shown != "" {
+						m.Item("Rename…").OnClick(func() { ask(renamed, shown) })
+						m.Item("Delete “" + shown + "”").Danger().OnClick(func() { a.deleteLook(shown) })
 					}
-					return 1
-				}), s.Shrink(0))
+				})
+				ui.Box().Style(s.Grow(1))
+			})
+			// A link to keep what is not kept yet.
+			ui.DynamicOn(func() string {
+				switch shown, edited := a.shownLook(); {
+				case a.mark.Get() == nil:
+					return ""
+				case edited:
+					return "Update"
+				case shown == "":
+					return "Save"
+				}
+				return ""
+			}, func(what string) {
+				switch what {
+				case "Save":
+					ui.Link("Save", "").Label("Save this watermark").Tooltip("Keep the watermark, its place and its size under a name, to use again.").
+						OnClick(func() { ask(newLook, "") }).Style(s.FontSize(12), s.Shrink(0))
+				case "Update":
+					ui.Link("Update", "").Label("Update the saved watermark").Tooltip("Keep these changes. Choosing it in the menu again undoes them.").
+						OnClick(func() { a.saveLook(a.lastLook.Peek()) }).Style(s.FontSize(12), s.Shrink(0))
+				}
 			})
 		})
 	})
+}
+
+// nameField asks for the name of a look, to save or rename it.
+func (a *app) nameField(what naming, name *ui.Signal[string], end func()) {
+	old := name.Peek()
+	taken := func() bool { return a.hasLook(strings.TrimSpace(name.Get())) }
+	unfit := func() bool {
+		return strings.TrimSpace(name.Get()) == "" || what == renamed && taken()
+	}
+	keep := func() {
+		if ui.Untrack(unfit) {
+			return
+		}
+		if what == renamed {
+			a.renameLook(old, name.Peek())
+		} else {
+			a.saveLook(name.Peek())
+		}
+		end()
+	}
+	ui.TextInput(name).Placeholder("Name, such as YouTube").MaxLength(maxLookName).OnSubmit(keep).
+		Label("Name of the watermark").AutoFocus().OnKey(func(e ui.KeyEvent) bool {
+		if e.Key != ui.KeyEscape {
+			return false
+		}
+		end()
+		return true
+	}).Style(s.Grow(1), s.MinWidth(0))
+	ui.PrimaryButton(func() string {
+		switch {
+		case what == renamed:
+			return "Rename"
+		case taken():
+			return "Replace"
+		}
+		return "Save"
+	}).Label("Keep the name").Disabled(unfit).OnClick(keep).Style(s.Shrink(0))
+	ui.Button("✕").Label("Do not save").OnClick(end).Style(quiet, s.Width(28), s.Padding(0))
 }

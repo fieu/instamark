@@ -15,6 +15,7 @@ var theme = func() *ui.Theme {
 	t.Text, t.TextMuted = s.Hex("#f3f1ed"), s.Hex("#a09da6")
 	t.Accent, t.AccentHover, t.AccentPressed, t.AccentText = s.Hex("#f5a83b"), s.Hex("#ffb850"), s.Hex("#dd922a"), s.Hex("#1c1203")
 	t.Focus, t.Selection = s.Hex("#f5a83b"), s.Hex("#f5a83b55")
+	t.Inverse, t.InverseText = s.Hex("#34343a"), s.Hex("#f3f1ed") // tooltips and messages
 	t.Radius = 8
 	return t
 }()

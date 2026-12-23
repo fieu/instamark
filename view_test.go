@@ -54,6 +54,7 @@ func TestView(t *testing.T) {
 
 	a := newApp()
 	a.findFFmpeg = func(context.Context, func(float64)) (string, error) { return ffmpeg, nil }
+	a.styleOpen.Set(true)
 	tt := ui.NewTester(a.view, 940, 620)
 	middle := ui.Point{X: 400, Y: 300}
 	if !tt.HasText("Drop videos here") {
@@ -63,11 +64,17 @@ func TestView(t *testing.T) {
 		t.Fatal("the window takes no files")
 	}
 	settle(t, a, tt)
-	if !disabled(t, tt, "Add Watermark") {
-		t.Error("can export without a watermark")
+	click(t, tt, "Bottom right") // takes the focus from the text
+	click(t, tt, "Add Watermark")
+	tt.Frame()
+	if a.phase.Peek() != editing || !tt.HasText("Type your watermark first.") {
+		t.Errorf("texts %q without a watermark", tt.Texts())
 	}
-	click(t, tt, "Watermark text")
-	tt.Type("© Ada")
+	tt.Type("© Ada") // in the field that asks for it
+	tt.Frame()
+	if a.text.Peek() != "© Ada" || tt.HasText("Type your watermark first.") {
+		t.Errorf("typed %q, texts %q", a.text.Peek(), tt.Texts())
+	}
 	if disabled(t, tt, "Add Watermark") {
 		t.Error("cannot export with a text")
 	}
@@ -102,13 +109,15 @@ func TestView(t *testing.T) {
 		t.Errorf("cursor %v over the watermark", tt.Cursor())
 	}
 	click(t, tt, "Repeat across the video")
-	if !a.repeat.Peek() || !disabled(t, tt, "Top left") {
+	tt.Frame()
+	if _, there := tt.AccessByRole(ui.RoleButton, "Top left"); !a.repeat.Peek() || there {
 		t.Error("repeating leaves a position to choose")
 	}
 	was := a.position.Peek()
 	tt.Drag(at(320, 180), at(100, 100))
 	click(t, tt, "Repeat across the video")
-	if a.repeat.Peek() || a.position.Peek() != was {
+	tt.Frame()
+	if _, there := tt.AccessByRole(ui.RoleButton, "Top left"); a.repeat.Peek() || !there || a.position.Peek() != was {
 		t.Errorf("position %v after repeating, was %v", a.position.Peek(), was)
 	}
 	click(t, tt, "Add Watermark")

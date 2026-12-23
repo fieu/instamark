@@ -95,24 +95,6 @@ func (a *app) add(paths []string) {
 	}
 }
 
-// remove takes a video off the list, and shows its neighbor if it showed.
-func (a *app) remove(it *item) {
-	items := a.items.Peek()
-	i := slices.Index(items, it)
-	if i < 0 {
-		return
-	}
-	next := a.readable(it)
-	if next == nil {
-		a.reset()
-		return
-	}
-	a.items.Set(slices.Delete(slices.Clone(items), i, i+1))
-	if v := a.video.Peek(); v == nil || v.path == it.path {
-		a.show(next)
-	}
-}
-
 // readable returns the video nearest after it in the list, or else before it,
 // that may be shown, or nil.
 func (a *app) readable(it *item) *item {
@@ -130,6 +112,7 @@ func (a *app) readable(it *item) *item {
 
 // reset forgets the videos.
 func (a *app) reset() {
+	a.forgetUndo()
 	a.cancel()
 	a.problem.Set("")
 	a.retry.Set(false)
@@ -188,6 +171,9 @@ func (a *app) show(it *item) {
 			a.open(o.video)
 			if a.phase.Peek() == opening {
 				a.phase.Set(editing)
+				if ui.Untrack(a.left) == 0 { // brought back after they were saved
+					a.phase.Set(saved)
+				}
 			}
 		}
 		a.inspect()
@@ -273,11 +259,17 @@ func newRun(queue []*item) *run {
 // export watermarks the videos not done yet, one after the other: ffmpeg
 // already uses the whole processor for each.
 func (a *app) export() {
-	if a.mark.Peek() == nil || a.video.Peek() == nil {
+	if a.video.Peek() == nil {
+		return
+	}
+	if a.mark.Peek() == nil {
+		a.asking.Set(true)
+		a.source.Focus()
 		return
 	}
 	if dir := a.folder.Peek(); dir != "" {
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			a.exportOpen.Set(true)
 			a.fail(fmt.Sprintf("The folder “%s” cannot be found. Choose another one in “Save to”.", filepath.Base(dir)))
 			return
 		}
@@ -457,6 +449,7 @@ func (a *app) stopWork() {
 
 // changed notes that the videos done are not as they would be made now.
 func (a *app) changed() {
+	a.edition++
 	for _, it := range a.items.Peek() {
 		if it.state.Peek() != unreadable {
 			it.state.Set(waiting)

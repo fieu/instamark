@@ -10,34 +10,55 @@ import (
 const rowHeight = 48
 
 // list shows the videos to watermark, how each fares, and where to add more. A
-// click on one shows it in the preview.
+// click on one shows it in the preview. A single video that is well needs no
+// list, as the preview shows it.
 func (a *app) list() {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Shrink(0)).Children(func() {
-		ui.Row().Style(s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string {
-				if n := len(a.items.Get()); n != 1 {
-					return fmt.Sprintf("%d videos", n)
-				}
-				return "1 video"
-			}).Style(small)
-			ui.Button("Clear").Tooltip("Remove all videos from the list").Disabled(a.busy).OnClick(a.reset).
-				Style(quiet, s.Height(24), s.FontSize(12))
-		})
-		// Part of a row shows at the bottom when there are more below.
-		ui.ScrollView().Label("Videos").Style(s.Width(s.Fill), s.MaxHeight(3.4*rowHeight)).Children(func() {
-			ui.For(a.items, func(it *item) *item { return it }, a.row)
-		})
-		ui.Button("").Label("Add Videos").Disabled(a.busy).OnClick(a.chooseVideos).
-			Style(s.Height(32), s.Background(s.Transparent), s.BorderWidth(1), s.BorderStyle(s.Dashed), s.BorderColor(s.Palette.Border)).
-			Children(func() {
-				ui.Text(func() string {
-					if a.phase.Get() == saved { // add starts another list
-						return "+ Start a new list, or drop videos here"
-					}
-					return "+ Add videos, or drop them here"
-				}).Style(s.TextColor(s.Palette.TextMuted))
+	ui.DynamicOn(func() bool {
+		items := a.items.Get()
+		if len(items) != 1 {
+			return false
+		}
+		st := items[0].state.Get()
+		return st != failed && st != unreadable
+	}, func(single bool) {
+		if single {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Shrink(0)).Children(func() {
+				a.addMore()
+				ui.Button("Remove").Label("Remove the video").Disabled(a.busy).OnClick(a.clear).Style(quiet, s.Height(32), s.FontSize(12), s.Padding(0, 10))
 			})
+			return
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Shrink(0)).Children(func() {
+			ui.Row().Style(s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string {
+					if n := len(a.items.Get()); n != 1 {
+						return fmt.Sprintf("%d videos, all with this watermark", n)
+					}
+					return "1 video"
+				}).Style(small)
+				ui.Button("Clear").Tooltip("Remove all videos from the list").Disabled(a.busy).OnClick(a.clear).
+					Style(quiet, s.Height(24), s.FontSize(12))
+			})
+			// Part of a row shows at the bottom when there are more below.
+			ui.ScrollView().Label("Videos").Style(s.Width(s.Fill), s.MaxHeight(3.4*rowHeight)).Children(func() {
+				ui.For(a.items, func(it *item) *item { return it }, a.row)
+			})
+			a.addMore()
+		})
 	})
+}
+
+func (a *app) addMore() {
+	ui.Button("").Label("Add Videos").Tooltip(withKey("Choose videos", ui.KeyO)).Disabled(a.busy).OnClick(a.chooseVideos).
+		Style(s.Height(32), s.Grow(1), s.MinWidth(0), s.Shrink(0), s.Background(s.Transparent), s.BorderWidth(1), s.BorderStyle(s.Dashed), s.BorderColor(s.Palette.Border)).
+		Children(func() {
+			ui.Text(func() string {
+				if a.phase.Get() == saved { // add starts another list
+					return "+ Start a new list, or drop videos here"
+				}
+				return "+ Add more videos, or drop them here"
+			}).Style(s.TextColor(s.Palette.TextMuted))
+		})
 }
 
 func (a *app) row(it *item) {

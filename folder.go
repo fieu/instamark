@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -80,6 +81,8 @@ func (a *app) setFolder(dir string) {
 	a.problem.Set("")
 }
 
+var errGone = errors.New("The saved video has been moved or deleted.")
+
 // revealAll shows files in the file manager.
 func (a *app) revealAll(paths ...string) {
 	var there []string
@@ -88,13 +91,39 @@ func (a *app) revealAll(paths ...string) {
 			there = append(there, path)
 		}
 	}
-	err := errors.New("The saved video has been moved or deleted.")
+	err := errGone
 	if len(there) > 0 {
 		err = a.reveal(there)
 	}
 	if err != nil {
 		a.fail(err.Error())
 	}
+}
+
+// copyButton puts the file at path on the clipboard, to paste in a folder or a
+// message, and says so for a moment.
+func (a *app) copyButton(path string) {
+	copied := ui.NewSignal(false)
+	ui.Button(func() string {
+		if copied.Get() {
+			return "Copied ✓"
+		}
+		return "Copy to Clipboard"
+	}).Tooltip("Copy the video file, to paste it in a folder or a message").Style(s.Height(34)).OnClick(func() {
+		_, err := os.Stat(path)
+		if err != nil {
+			err = errGone
+		} else if err = a.copyFile(path); err != nil {
+			err = fmt.Errorf("Could not copy the video: %w", err)
+		}
+		if err != nil {
+			a.fail(err.Error())
+			return
+		}
+		a.problem.Set("")
+		copied.Set(true)
+		a.ctx.After(2*time.Second, func() { copied.Set(false) })
+	})
 }
 
 // selectInFinder is JavaScript for macOS that selects the files given: both

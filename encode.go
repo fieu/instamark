@@ -30,14 +30,21 @@ var limits = []choice{
 
 // speeds are x264's presets to choose from, and the video chip.
 var speeds = []choice{
-	{onChip, "Fastest, uses the video chip"},
-	{"superfast", "Very fast, looks roughest"},
-	{"veryfast", "Fast"},
+	{onChip, "Fast"},
 	{"medium", "Balanced"},
-	{"slow", "Slowest, looks best"},
+	{"slow", "Best quality"},
 }
 
 const defaultSpeed = "medium"
+
+func nameOf(choices []choice, value string) string {
+	for _, c := range choices {
+		if c.value == value {
+			return c.name
+		}
+	}
+	return ""
+}
 
 // valid returns value if it is one of choices, else the fallback.
 func valid(choices []choice, value, fallback string) string {

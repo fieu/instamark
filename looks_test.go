@@ -15,9 +15,8 @@ func TestSavedLooks(t *testing.T) {
 	dir := t.TempDir()
 	a.settingsPath = filepath.Join(dir, "settings.json")
 	frame := func() { tt.Frame(); tt.Frame() }
-	save := func(name string) {
+	name := func(name string) {
 		t.Helper()
-		click(t, tt, "Save this watermark")
 		frame()
 		for range maxLookName {
 			tt.Key(0, ui.KeyEnd)
@@ -25,25 +24,23 @@ func TestSavedLooks(t *testing.T) {
 		}
 		tt.Type(name)
 		frame()
-		click(t, tt, "Save the watermark")
-		frame()
 	}
-	choose := func(name string) {
+	choose := func(item string) {
 		t.Helper()
-		menu, ok := tt.AccessByRole(ui.RolePopUpButton, "Saved watermarks")
-		if !ok {
-			t.Fatalf("no menu, texts %q", tt.Texts())
-		}
-		tt.ClickAt(menu.Bounds.Center())
-		click(t, tt, name)
+		click(t, tt, "Saved watermarks")
+		frame()
+		click(t, tt, item)
 		frame()
 	}
 
 	a.size.Set(40)
 	a.color.Set(s.Hex("#ff8800"))
 	frame()
-	save("YouTube")
-	if !tt.HasExactText("YouTube") || !tt.HasExactText("Delete") {
+	click(t, tt, "Save this watermark")
+	name("YouTube")
+	click(t, tt, "Keep the name")
+	frame()
+	if !tt.HasExactText("YouTube") || tt.HasExactText("Save") || tt.HasExactText("Update") {
 		t.Fatalf("texts %q after saving", tt.Texts())
 	}
 	// Another, with an image.
@@ -56,10 +53,13 @@ func TestSavedLooks(t *testing.T) {
 	a.size.Set(20)
 	a.repeat.Set(true)
 	frame()
-	if !tt.HasText("Save…") {
+	if !tt.HasExactText("YouTube, edited") || !tt.HasExactText("Update") {
 		t.Errorf("texts %q after a change", tt.Texts())
 	}
-	save("Drafts")
+	choose("Save as New…")
+	name("Drafts")
+	tt.Key(0, ui.KeyEnter)
+	frame()
 
 	a.text.Set("Something else")
 	choose("YouTube")
@@ -71,32 +71,65 @@ func TestSavedLooks(t *testing.T) {
 		t.Errorf("Drafts is %+v", ui.Untrack(a.look))
 	}
 
-	// Saving under the same name, which is suggested, replaces it.
+	// A change stays out of the saved look until it is updated.
 	a.opacity.Set(50)
 	frame()
-	click(t, tt, "Save this watermark")
-	frame()
-	if !tt.HasExactText("Replace") {
-		t.Errorf("texts %q for a name taken", tt.Texts())
+	if l := a.looks.Peek()[1]; l.Opacity != 70 {
+		t.Errorf("a change is saved by itself: %+v", l)
 	}
-	tt.Key(0, ui.KeyEnter)
+	choose("Drafts")
+	if a.opacity.Peek() != 70 {
+		t.Error("choosing a changed look does not bring it back")
+	}
+	a.opacity.Set(50)
+	frame()
+	click(t, tt, "Update the saved watermark")
 	frame()
 	if looks := a.looks.Peek(); len(looks) != 2 || looks[1].Opacity != 50 || looks[1].Text != "" || looks[0].Image != nil {
 		t.Errorf("saved %+v", looks)
 	}
-	click(t, tt, "Delete “Drafts”")
+	a.undoLast()
 	frame()
-	if len(a.looks.Peek()) != 1 || a.kind.Peek() != imageMark {
-		t.Error("deleting goes wrong")
+	if a.looks.Peek()[1].Opacity != 70 || !tt.HasExactText("Drafts, edited") {
+		t.Errorf("texts %q after undoing the update", tt.Texts())
 	}
-	// Escape saves nothing.
-	click(t, tt, "Save this watermark")
+
+	// A name that is taken replaces its look, but is none to rename to.
+	choose("Rename…")
+	name("YouTube")
+	if !disabled(t, tt, "Keep the name") {
+		t.Error("renames to a name taken")
+	}
+	name("Clients")
+	tt.Key(0, ui.KeyEnter)
 	frame()
+	if !tt.HasText("Clients") || a.looks.Peek()[1].Name != "Clients" {
+		t.Errorf("texts %q after renaming", tt.Texts())
+	}
+	choose("Save as New…")
+	name("YouTube")
+	if !tt.HasExactText("Replace") {
+		t.Errorf("texts %q for a name taken", tt.Texts())
+	}
 	tt.Key(0, ui.KeyEscape)
 	frame()
-	if len(a.looks.Peek()) != 1 || tt.HasText("Do not save") {
+	if len(a.looks.Peek()) != 2 || a.looks.Peek()[0].Image != nil {
 		t.Error("Escape goes wrong")
 	}
+
+	// Deleting can be undone, from the message or the keyboard.
+	for _, undo := range []func(){func() { click(t, tt, "Undo") }, func() { tt.Key(ui.Cmd, ui.KeyZ) }} {
+		choose("Delete “Clients”")
+		if len(a.looks.Peek()) != 1 || a.kind.Peek() != imageMark || !tt.HasText("“Clients” deleted") {
+			t.Fatalf("deleting goes wrong, texts %q", tt.Texts())
+		}
+		undo()
+		frame()
+		if len(a.looks.Peek()) != 2 || a.lastLook.Peek() != "Clients" {
+			t.Fatal("undoing goes wrong")
+		}
+	}
+	choose("Delete “Clients”")
 
 	b := newApp()
 	if err := b.loadSettings(a.settingsPath); err != nil {

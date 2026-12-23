@@ -40,6 +40,9 @@ func TestSettings(t *testing.T) {
 	a.limit.Set("20")
 	a.speed.Set("slow")
 	a.setFolder("/Volumes/Work/Done")
+	a.lastLook.Set("YouTube")
+	a.styleOpen.Set(true)
+	a.exportOpen.Set(true)
 	tt.Advance(2 * saveDelay)
 	want := a.settings()
 	os.Remove(svg) // the settings hold their own copy
@@ -89,5 +92,16 @@ func TestSettingsDamaged(t *testing.T) {
 	a.loadSettings(path)
 	if got := a.settings(); got.X != 0 || got.Y != 1 || got.Size != 100 || got.Opacity != minOpacity {
 		t.Errorf("out of range: %+v", got)
+	}
+}
+
+func TestSettingsOldSpeeds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	for old, want := range map[string]string{"superfast": onChip, "veryfast": onChip, "medium": "medium", "slow": "slow", "hardware": onChip} {
+		os.WriteFile(path, []byte(`{"speed": "`+old+`"}`), 0o600)
+		a := newApp()
+		if err := a.loadSettings(path); err != nil || a.speed.Peek() != want {
+			t.Errorf("%s: %v, %v", old, a.speed.Peek(), err)
+		}
 	}
 }

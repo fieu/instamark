@@ -20,6 +20,9 @@ type settings struct {
 	Speed      string `json:"speed"`
 	Folder     string `json:"folder"`
 	LastFolder string `json:"lastFolder"`
+	LastLook   string `json:"lastLook,omitempty"`
+	StyleOpen  bool   `json:"styleOpen"`
+	ExportOpen bool   `json:"exportOpen"`
 }
 
 const saveDelay = 300 * time.Millisecond // so that a drag is saved once, not at every move
@@ -29,6 +32,7 @@ func (a *app) settings() settings {
 		look:  ui.Untrack(a.look),
 		Limit: a.limit.Peek(), Speed: a.speed.Peek(),
 		Folder: a.folder.Peek(), LastFolder: a.lastFolder.Peek(),
+		LastLook: a.lastLook.Peek(), StyleOpen: a.styleOpen.Peek(), ExportOpen: a.exportOpen.Peek(),
 	}
 }
 
@@ -50,9 +54,15 @@ func (a *app) loadSettings(path string) error {
 	}
 	a.setLook(st.look)
 	a.limit.Set(valid(limits, st.Limit, ""))
+	if st.Speed == "superfast" || st.Speed == "veryfast" { // there were more once
+		st.Speed = onChip
+	}
 	a.speed.Set(valid(speeds, st.Speed, defaultSpeed))
 	a.folder.Set(st.Folder)
 	a.lastFolder.Set(st.LastFolder)
+	a.lastLook.Set(st.LastLook)
+	a.styleOpen.Set(st.StyleOpen)
+	a.exportOpen.Set(st.ExportOpen)
 	return looksErr
 }
 
@@ -66,11 +76,12 @@ func (a *app) watchSettings() {
 		shadow bool
 		logo   *logo
 		placement
-		limit, speed, folder, lastFolder string
+		limit, speed, folder, lastFolder, lastLook string
+		styleOpen, exportOpen                      bool
 	}
 	first := true
 	ui.Watch(func() choices {
-		return choices{a.kind.Get(), a.text.Get(), a.font.Get(), a.color.Get(), a.shadow.Get(), a.logo.Get(), a.placement(), a.limit.Get(), a.speed.Get(), a.folder.Get(), a.lastFolder.Get()}
+		return choices{a.kind.Get(), a.text.Get(), a.font.Get(), a.color.Get(), a.shadow.Get(), a.logo.Get(), a.placement(), a.limit.Get(), a.speed.Get(), a.folder.Get(), a.lastFolder.Get(), a.lastLook.Get(), a.styleOpen.Get(), a.exportOpen.Get()}
 	}, func(choices, choices) {
 		if first {
 			first = false
