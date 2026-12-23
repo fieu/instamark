@@ -6,60 +6,26 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
-	"image/jpeg"
 	"image/png"
+	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"golang.org/x/image/bmp"
 )
-
-// halves is a picture with a red left half and a clear or blue right one.
-func halves(w, h int, right color.Color) *image.NRGBA {
-	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	for y := range h {
-		for x := range w {
-			if x < w/2 {
-				img.Set(x, y, red)
-			} else {
-				img.Set(x, y, right)
-			}
-		}
-	}
-	return img
-}
-
-func encoded(t *testing.T, format string, img image.Image) []byte {
-	t.Helper()
-	var out bytes.Buffer
-	var err error
-	switch format {
-	case "png":
-		err = png.Encode(&out, img)
-	case "jpg":
-		err = jpeg.Encode(&out, img, &jpeg.Options{Quality: 95})
-	case "bmp":
-		err = bmp.Encode(&out, img)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out.Bytes()
-}
 
 // TestPictures drops each kind of image and exports a video with it.
 func TestPictures(t *testing.T) {
 	for _, format := range []string{"png", "jpg", "bmp"} {
 		t.Run(format, func(t *testing.T) {
-			right := color.Color(blue)
+			right := color.Color(mediatest.Blue)
 			if format == "png" {
 				right = color.NRGBA{}
 			}
 			a, tt, dir := batch(t, map[string]string{"a.mp4": "640x360"}, "a.mp4")
 			path := filepath.Join(t.TempDir(), "Logo."+format)
-			os.WriteFile(path, encoded(t, format, halves(200, 100, right)), 0o600)
+			os.WriteFile(path, mediatest.Encoded(t, format, mediatest.Halves(200, 100, right)), 0o600)
 			tt.DropFiles(ui.Point{X: 400, Y: 300}, path)
 			a.opacity.Set(100)
 			tt.Frame()
@@ -78,14 +44,14 @@ func TestPictures(t *testing.T) {
 			}
 			r := a.rectIn(after.size)
 			y := (r.Min.Y + r.Max.Y) / 2
-			if got := after.frame.At(r.Min.X+r.Dx()/4, y); !near(got, red, 25) {
+			if got := after.frame.At(r.Min.X+r.Dx()/4, y); !mediatest.Near(got, mediatest.Red, 25) {
 				t.Errorf("left half %v", got)
 			}
 			x, want := r.Min.X+r.Dx()*3/4, right
 			if format == "png" {
 				want = before.frame.At(x, y) // the video shows through
 			}
-			if got := after.frame.At(x, y); !near(got, want, 25) {
+			if got := after.frame.At(x, y); !mediatest.Near(got, want, 25) {
 				t.Errorf("right half %v, want %v", got, want)
 			}
 		})
@@ -93,7 +59,7 @@ func TestPictures(t *testing.T) {
 }
 
 func TestPictureOrientation(t *testing.T) {
-	plain := encoded(t, "jpg", halves(80, 40, blue))
+	plain := mediatest.Encoded(t, "jpg", mediatest.Halves(80, 40, mediatest.Blue))
 	// Where the red half is once upright: left, top, right or bottom.
 	for o, want := range map[int]string{0: "left", 1: "left", 2: "right", 3: "right", 4: "left", 5: "top", 6: "top", 7: "bottom", 8: "bottom", 9: "left"} {
 		for _, order := range []binary.AppendByteOrder{binary.BigEndian, binary.LittleEndian} {
@@ -116,7 +82,7 @@ func TestPictureOrientation(t *testing.T) {
 			}
 			w, h := int(wm.w), int(wm.h)
 			at := map[string]image.Point{"left": {w / 8, h / 2}, "right": {w * 7 / 8, h / 2}, "top": {w / 2, h / 8}, "bottom": {w / 2, h * 7 / 8}}[want]
-			if got := wm.picture.At(at.X, at.Y); !near(got, red, 25) || (w > h) != (want == "left" || want == "right") {
+			if got := wm.picture.At(at.X, at.Y); !mediatest.Near(got, mediatest.Red, 25) || (w > h) != (want == "left" || want == "right") {
 				t.Errorf("orientation %d: %v by %v, %v at the %s", o, w, h, got, want)
 			}
 			// Cut short, it is an error or a picture, never a crash.
@@ -128,12 +94,12 @@ func TestPictureOrientation(t *testing.T) {
 }
 
 func TestPictureSizes(t *testing.T) {
-	wm, err := pictureWatermark(encoded(t, "png", image.NewGray(image.Rect(0, 0, 8000, 1000))))
+	wm, err := pictureWatermark(mediatest.Encoded(t, "png", image.NewGray(image.Rect(0, 0, 8000, 1000))))
 	if err != nil || wm.w != maxPicture || wm.h != maxPicture/8 {
 		t.Errorf("%+v, %v", wm, err)
 	}
 	// A small file that claims to be huge.
-	bomb := encoded(t, "png", image.NewGray(image.Rect(0, 0, 1, 1)))
+	bomb := mediatest.Encoded(t, "png", image.NewGray(image.Rect(0, 0, 1, 1)))
 	binary.BigEndian.PutUint32(bomb[16:], 1<<20)
 	binary.BigEndian.PutUint32(bomb[20:], 1<<20)
 	binary.BigEndian.PutUint32(bomb[29:], crc32.ChecksumIEEE(bomb[12:29]))
@@ -160,7 +126,7 @@ func BenchmarkPicture(b *testing.B) {
 
 func TestPictureSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	data := encoded(t, "png", halves(20, 10, blue))
+	data := mediatest.Encoded(t, "png", mediatest.Halves(20, 10, mediatest.Blue))
 	a := newApp()
 	a.settingsPath, a.unsaved = path, true
 	l, err := newLogo("logo.png", data)

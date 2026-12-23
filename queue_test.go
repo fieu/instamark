@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,14 +21,14 @@ var bars []mygo.ProgressBar
 
 // batch opens an app with videos of the names and sizes given, and a text.
 func batch(t *testing.T, sizes map[string]string, names ...string) (*app, *ui.Tester, string) {
-	ffmpeg := testFFmpeg(t)
+	ffmpeg := mediatest.FFmpeg(t)
 	dir := t.TempDir()
 	var paths []string
 	for _, name := range names {
 		path := filepath.Join(dir, name)
 		if size := sizes[name]; size == "" {
 			os.WriteFile(path, []byte("not a video"), 0o600)
-		} else if err := os.Rename(clip(t, ffmpeg, name, "-f", "lavfi", "-i", "testsrc2=d=2:s="+size, "-pix_fmt", "yuv420p"), path); err != nil {
+		} else if err := os.Rename(mediatest.Clip(t, ffmpeg, name, "-f", "lavfi", "-i", "testsrc2=d=2:s="+size, "-pix_fmt", "yuv420p"), path); err != nil {
 			t.Fatal(err)
 		}
 		paths = append(paths, path)
@@ -114,7 +115,7 @@ func TestBatch(t *testing.T) {
 		t.Errorf("texts %q", tt.Texts())
 	}
 	want := []string{"a-instamark.mp4", "a.mp4", "b.mp4", "c-instamark.mp4", "c.mp4"}
-	if got := files(t, dir); !slices.Equal(got, want) {
+	if got := mediatest.Files(t, dir); !slices.Equal(got, want) {
 		t.Errorf("files %v, want %v", got, want)
 	}
 	checkBars(t)
@@ -129,7 +130,7 @@ func TestBatch(t *testing.T) {
 		mark := a.rectIn(v.size)
 		for y := range v.size.Y {
 			for x := range v.size.X {
-				if !near(v.frame.At(x, y), original.frame.At(x, y), 40) {
+				if !mediatest.Near(v.frame.At(x, y), original.frame.At(x, y), 40) {
 					if x >= mark.Min.X-2 && x < mark.Max.X+2 && y >= mark.Min.Y-2 && y < mark.Max.Y+2 {
 						in++
 					} else {
@@ -220,14 +221,14 @@ func TestBatchCanceled(t *testing.T) {
 	if len(heard) != 0 {
 		t.Errorf("heard %q after canceling", heard)
 	}
-	if n := files(t, dir); len(n) != 4 {
+	if n := mediatest.Files(t, dir); len(n) != 4 {
 		t.Errorf("files after canceling: %v", n)
 	}
 	// Going on does not export the first again, as it is done.
 	click(t, tt, "Add Watermark to 2 Videos")
 	settle(t, a, tt)
 	want := []string{"a-instamark.mp4", "a.mp4", "b-instamark.mp4", "b.mp4", "c-instamark.mp4", "c.mp4"}
-	if got := files(t, dir); !slices.Equal(got, want) {
+	if got := mediatest.Files(t, dir); !slices.Equal(got, want) {
 		t.Errorf("files %v, want %v", got, want)
 	}
 	if want := []string{"success", "3 videos saved: Next to the originals"}; !slices.Equal(heard, want) {
@@ -259,7 +260,7 @@ func TestBatchRetry(t *testing.T) {
 	click(t, tt, "Try Failed Again")
 	settle(t, a, tt)
 	want := []string{"a-instamark.mp4", "a.mp4", "b-instamark.mp4", "b.mp4", "c-instamark.mp4", "c.mp4"}
-	if got := files(t, dir); !slices.Equal(got, want) || !tt.HasExactText("3 videos saved") {
+	if got := mediatest.Files(t, dir); !slices.Equal(got, want) || !tt.HasExactText("3 videos saved") {
 		t.Errorf("files %v, want %v; texts %q", got, want, tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {
@@ -293,15 +294,15 @@ func TestBatchFolder(t *testing.T) {
 	click(t, tt, "Cancel")
 	a.stop()
 	tt.Frame()
-	if got, want := files(t, out), []string{"a-instamark.mp4"}; !slices.Equal(got, want) {
+	if got, want := mediatest.Files(t, out), []string{"a-instamark.mp4"}; !slices.Equal(got, want) {
 		t.Errorf("files %v after canceling, want %v", got, want)
 	}
 	click(t, tt, "Add Watermark to 2 Videos")
 	settle(t, a, tt)
-	if got, want := files(t, out), []string{"a-instamark-2.mp4", "a-instamark.mp4", "b-instamark.mp4"}; !slices.Equal(got, want) {
+	if got, want := mediatest.Files(t, out), []string{"a-instamark-2.mp4", "a-instamark.mp4", "b-instamark.mp4"}; !slices.Equal(got, want) {
 		t.Errorf("files %v, want %v", got, want)
 	}
-	if n := files(t, dir); len(n) != 2 {
+	if n := mediatest.Files(t, dir); len(n) != 2 {
 		t.Errorf("files %v beside the originals", n)
 	}
 	if !tt.HasText("In the folder “" + filepath.Base(out) + "”") {

@@ -10,7 +10,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/png"
+	"instamark/internal/mediatest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,70 +23,12 @@ import (
 	"time"
 )
 
-func testFFmpeg(t *testing.T) string {
-	t.Helper()
-	path := os.Getenv("INSTAMARK_FFMPEG") // to test another build
-	if path == "" {
-		var err error
-		if path, err = exec.LookPath("ffmpeg"); err != nil {
-			t.Skip("no ffmpeg installed")
-		}
-	}
-	return path
-}
-
-// clip makes a video in a directory of its own.
-func clip(t *testing.T, ffmpeg, name string, args ...string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), name)
-	args = append([]string{"-v", "error", "-y"}, args...)
-	if out, err := exec.Command(ffmpeg, append(args, path)...).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	return path
-}
-
-func files(t *testing.T, dir string) (names []string) {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	return names
-}
-
-func fullFrame(t *testing.T, ffmpeg, path string) image.Image {
-	t.Helper()
-	out, err := exec.Command(ffmpeg, "-v", "error", "-i", path, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	img, err := png.Decode(bytes.NewReader(out))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return img
-}
-
-func near(a, b color.Color, tolerance int) bool {
-	x, y := color.RGBAModel.Convert(a).(color.RGBA), color.RGBAModel.Convert(b).(color.RGBA)
-	for _, d := range []int{int(x.R) - int(y.R), int(x.G) - int(y.G), int(x.B) - int(y.B)} {
-		if max(d, -d) > tolerance {
-			return false
-		}
-	}
-	return true
-}
-
 func TestExport(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
+	ffmpeg := mediatest.FFmpeg(t)
 	const gray = "color=c=0x406080:r=25:d=2:s="
 	tone := []string{"-f", "lavfi", "-i", "sine=d=2"}
 	bt709 := []string{"-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"}
-	rotated := clip(t, ffmpeg, "flat.mp4", "-f", "lavfi", "-i", gray+"640x360", "-pix_fmt", "yuv420p")
+	rotated := mediatest.Clip(t, ffmpeg, "flat.mp4", "-f", "lavfi", "-i", gray+"640x360", "-pix_fmt", "yuv420p")
 	tests := []struct {
 		name, file string
 		args       []string
@@ -105,7 +47,7 @@ func TestExport(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			path := clip(t, ffmpeg, tt.file, tt.args...)
+			path := mediatest.Clip(t, ffmpeg, tt.file, tt.args...)
 			v, err := openVideo(ctx, ffmpeg, path)
 			if err != nil {
 				t.Fatal(err)
@@ -135,12 +77,12 @@ func TestExport(t *testing.T) {
 			if d := got.duration - v.duration; d.Abs() > 100*time.Millisecond || got.size != v.size {
 				t.Errorf("exported %v %v, from %v %v", got.size, got.duration, v.size, v.duration)
 			}
-			frame := fullFrame(t, ffmpeg, out)
-			if c := frame.At(250, 130); !near(c, orange, 6) {
+			frame := mediatest.FullFrame(t, ffmpeg, out)
+			if c := frame.At(250, 130); !mediatest.Near(c, orange, 6) {
 				t.Errorf("the watermark is %v, want %v", c, orange)
 			}
 			for _, p := range []image.Point{{194, 130}, {306, 130}, {250, 94}, {250, 166}, {tt.size.X - 1, tt.size.Y - 1}} {
-				if c := frame.At(p.X, p.Y); !near(c, v.frame.At(0, 0), 6) {
+				if c := frame.At(p.X, p.Y); !mediatest.Near(c, v.frame.At(0, 0), 6) {
 					t.Errorf("%v outside the watermark is %v, want %v", p, c, v.frame.At(0, 0))
 				}
 			}
@@ -151,7 +93,7 @@ func TestExport(t *testing.T) {
 			if again, err := v.export(ctx, ffmpeg, "", mark, at, encoding{speed: defaultSpeed}, func(float64) {}); err != nil || filepath.Base(again) != "a-instamark-2.mp4" {
 				t.Errorf("a second export saved %s, %v", again, err)
 			}
-			if n := files(t, filepath.Dir(path)); len(n) != 3 {
+			if n := mediatest.Files(t, filepath.Dir(path)); len(n) != 3 {
 				t.Errorf("files left: %v", n)
 			}
 		})
@@ -159,8 +101,8 @@ func TestExport(t *testing.T) {
 }
 
 func TestExportCanceled(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
-	path := clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:d=20", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
+	ffmpeg := mediatest.FFmpeg(t)
+	path := mediatest.Clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:d=20", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
 	v, err := openVideo(t.Context(), ffmpeg, path)
 	if err != nil {
 		t.Fatal(err)
@@ -175,20 +117,20 @@ func TestExportCanceled(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("error %v", err)
 		}
-		if n := files(t, filepath.Dir(path)); len(n) != 1 {
+		if n := mediatest.Files(t, filepath.Dir(path)); len(n) != 1 {
 			t.Errorf("files left: %v", n)
 		}
 	}
 }
 
 func TestOpenNotVideo(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
+	ffmpeg := mediatest.FFmpeg(t)
 	path := filepath.Join(t.TempDir(), "notes.txt")
 	os.WriteFile(path, []byte("hello"), 0o600)
 	if _, err := openVideo(t.Context(), ffmpeg, path); err == nil || !strings.Contains(err.Error(), "notes.txt") {
 		t.Errorf("error %v", err)
 	}
-	audio := clip(t, ffmpeg, "a.m4a", "-f", "lavfi", "-i", "sine=d=2")
+	audio := mediatest.Clip(t, ffmpeg, "a.m4a", "-f", "lavfi", "-i", "sine=d=2")
 	if _, err := openVideo(t.Context(), ffmpeg, audio); err == nil {
 		t.Error("a sound opens as a video")
 	}
@@ -233,7 +175,7 @@ func TestDownload(t *testing.T) {
 	if err := good.download(t.Context(), dst, func(float64) {}); err == nil {
 		t.Error("an error page is accepted")
 	}
-	if n := files(t, dir); len(n) != 0 {
+	if n := mediatest.Files(t, dir); len(n) != 0 {
 		t.Errorf("files left: %v", n)
 	}
 	status = http.StatusOK
@@ -290,7 +232,7 @@ func TestNewerFFmpeg(t *testing.T) {
 	if data, _ := os.ReadFile(path); string(data) != "a newer program" {
 		t.Errorf("found %q", data)
 	}
-	if got, want := files(t, dir), []string{"ffmpeg-9.1" + exe}; !slices.Equal(got, want) {
+	if got, want := mediatest.Files(t, dir), []string{"ffmpeg-9.1" + exe}; !slices.Equal(got, want) {
 		t.Errorf("files %v, want %v", got, want)
 	}
 }

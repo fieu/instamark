@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"instamark/internal/mediatest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,8 +21,8 @@ import (
 // TestExportTrimmed cuts a part out of a video that turns from red to blue as
 // its sound starts, after two seconds of four.
 func TestExportTrimmed(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
-	path := redThenBlue(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "sine=d=2,adelay=2000")
+	ffmpeg := mediatest.FFmpeg(t)
+	path := mediatest.RedThenBlue(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "sine=d=2,adelay=2000")
 	original, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -67,8 +68,8 @@ func TestExportTrimmed(t *testing.T) {
 			if info, _ := os.Stat(out); tt.enc.limit > 0 && info.Size() > tt.enc.limit {
 				t.Errorf("%d bytes, for a limit of %d", info.Size(), tt.enc.limit)
 			}
-			for at, want := range map[float64]color.Color{0: red, tt.turns - 0.08: red, tt.turns + 0.08: blue, tt.length.Seconds() - 0.1: blue} {
-				if frame, err := got.frameAt(t.Context(), ffmpeg, at); err != nil || !near(frame.At(320, 180), want, 25) {
+			for at, want := range map[float64]color.Color{0: mediatest.Red, tt.turns - 0.08: mediatest.Red, tt.turns + 0.08: mediatest.Blue, tt.length.Seconds() - 0.1: mediatest.Blue} {
+				if frame, err := got.frameAt(t.Context(), ffmpeg, at); err != nil || !mediatest.Near(frame.At(320, 180), want, 25) {
 					t.Errorf("at %v: %v, want %v", at, err, want)
 				}
 			}
@@ -87,10 +88,10 @@ func TestExportTrimmed(t *testing.T) {
 // TestTrimSources cuts videos whose pictures do not come at an even pace from
 // the start of a file that is easy to seek in.
 func TestTrimSources(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
+	ffmpeg := mediatest.FFmpeg(t)
 	const ms = time.Millisecond
 	turning := func(name string, more ...string) string { // from red to blue as its sound starts, at 3 of 6 seconds
-		return clip(t, ffmpeg, name, append([]string{"-f", "lavfi", "-i", "color=red:s=320x180:d=3[a];color=blue:s=320x180:d=3[b];[a][b]concat",
+		return mediatest.Clip(t, ffmpeg, name, append([]string{"-f", "lavfi", "-i", "color=red:s=320x180:d=3[a];color=blue:s=320x180:d=3[b];[a][b]concat",
 			"-f", "lavfi", "-i", "sine=d=3,adelay=3000", "-pix_fmt", "yuv420p", "-c:v", "libx264"}, more...)...)
 	}
 	broadcast := turning("a.mts", "-g", "50", "-sc_threshold", "0")
@@ -135,10 +136,10 @@ func TestTrimSources(t *testing.T) {
 				if log, err := exec.Command(ffmpeg, "-v", "error", "-i", out, "-vf", "fps=50:start_time=0,trim=end="+strconv.FormatFloat(at, 'f', 2, 64), "-update", "1", path).CombinedOutput(); err != nil {
 					t.Fatalf("%v: %s", err, log)
 				}
-				return fullFrame(t, ffmpeg, path).At(160, 90)
+				return mediatest.FullFrame(t, ffmpeg, path).At(160, 90)
 			}
-			for at, want := range map[float64]color.Color{0.06: red, tt.turns - 0.08: red, tt.turns + 0.08: blue} {
-				if c := shown(at); !near(c, want, 25) {
+			for at, want := range map[float64]color.Color{0.06: mediatest.Red, tt.turns - 0.08: mediatest.Red, tt.turns + 0.08: mediatest.Blue} {
+				if c := shown(at); !mediatest.Near(c, want, 25) {
 					t.Errorf("at %v: %v, want %v", at, c, want)
 				}
 			}
@@ -153,10 +154,10 @@ func TestTrimSources(t *testing.T) {
 }
 
 func TestTrimChapters(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
+	ffmpeg := mediatest.FFmpeg(t)
 	chapters := filepath.Join(t.TempDir(), "chapters.txt")
 	os.WriteFile(chapters, []byte(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=2\n[CHAPTER]\nTIMEBASE=1/1\nSTART=2\nEND=4\n"), 0o600)
-	path := clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=4", "-i", chapters, "-map_metadata", "1", "-pix_fmt", "yuv420p")
+	path := mediatest.Clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=4", "-i", chapters, "-map_metadata", "1", "-pix_fmt", "yuv420p")
 	v, err := openVideo(t.Context(), ffmpeg, path)
 	if err != nil {
 		t.Fatal(err)
@@ -173,8 +174,8 @@ func TestTrimChapters(t *testing.T) {
 
 // TestTrimNoPicture keeps a part where the sound goes on without the picture.
 func TestTrimNoPicture(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
-	path := clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=1", "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p")
+	ffmpeg := mediatest.FFmpeg(t)
+	path := mediatest.Clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=1", "-f", "lavfi", "-i", "sine=d=4", "-pix_fmt", "yuv420p")
 	v, err := openVideo(t.Context(), ffmpeg, path)
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +186,7 @@ func TestTrimNoPicture(t *testing.T) {
 			t.Errorf("error %v", err)
 		}
 	}
-	if n := files(t, filepath.Dir(path)); len(n) != 1 {
+	if n := mediatest.Files(t, filepath.Dir(path)); len(n) != 1 {
 		t.Errorf("files left: %v", n)
 	}
 }
@@ -331,7 +332,7 @@ func TestTrim(t *testing.T) {
 	click(t, tt, "Add Watermark")
 	settle(t, a, tt)
 	want := []string{"a-instamark-2.mp4", "a-instamark.mp4", "a.mp4", "b-instamark.mp4", "b.mp4"}
-	if got := files(t, dir); !slices.Equal(got, want) {
+	if got := mediatest.Files(t, dir); !slices.Equal(got, want) {
 		t.Errorf("files %v, want %v", got, want)
 	}
 	if u := tt.Untracked(); len(u) > 0 {

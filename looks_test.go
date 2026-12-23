@@ -1,6 +1,7 @@
 package main
 
 import (
+	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -138,7 +139,7 @@ func TestSavedLooks(t *testing.T) {
 	if looks := b.looks.Peek(); len(looks) != 1 || looks[0].Name != "YouTube" || looks[0].Size != 40 {
 		t.Errorf("restored %+v", looks)
 	}
-	if got := files(t, dir); !slices.Equal(got, []string{"settings.json", "watermarks.json"}) {
+	if got := mediatest.Files(t, dir); !slices.Equal(got, []string{"settings.json", "watermarks.json"}) {
 		t.Errorf("files %v", got)
 	}
 	os.WriteFile(a.looksPath(), []byte("[{"), 0o600)

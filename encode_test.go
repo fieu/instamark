@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ func TestFitIn(t *testing.T) {
 }
 
 func TestExportLimit(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
+	ffmpeg := mediatest.FFmpeg(t)
 	noisy := []string{"-f", "lavfi", "-i", "testsrc2=s=1280x720:r=60:d=8,noise=alls=30:allf=t", "-f", "lavfi", "-i", "sine=d=8", "-preset", "ultrafast", "-pix_fmt", "yuv420p"}
 	calm := []string{"-f", "lavfi", "-i", "color=c=0x406080:s=640x360:d=3", "-pix_fmt", "yuv420p"}
 	raw := []string{"-f", "lavfi", "-i", "testsrc2=s=640x360:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-live", "1"} // tells no length, as a browser's recordings
@@ -59,7 +60,7 @@ func TestExportLimit(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			path := clip(t, ffmpeg, tt.file, tt.args...)
+			path := mediatest.Clip(t, ffmpeg, tt.file, tt.args...)
 			v, err := openVideo(t.Context(), ffmpeg, path)
 			if err != nil {
 				t.Fatal(err)
@@ -96,16 +97,16 @@ func TestExportLimit(t *testing.T) {
 			if d := got.duration - want; d.Abs() > 150*time.Millisecond || got.duration == 0 {
 				t.Errorf("lasts %v, want %v", got.duration, want)
 			}
-			if c := fullFrame(t, ffmpeg, out).At(got.size.X*3/8, got.size.Y*3/8); !near(c, orange, 25) {
+			if c := mediatest.FullFrame(t, ffmpeg, out).At(got.size.X*3/8, got.size.Y*3/8); !mediatest.Near(c, orange, 25) {
 				t.Errorf("the watermark is %v", c)
 			}
-			if n := files(t, filepath.Dir(path)); len(n) != 2 {
+			if n := mediatest.Files(t, filepath.Dir(path)); len(n) != 2 {
 				t.Errorf("files left: %v", n)
 			}
 		})
 	}
 	t.Run("too long", func(t *testing.T) {
-		path := clip(t, ffmpeg, "a.mp4", calm...)
+		path := mediatest.Clip(t, ffmpeg, "a.mp4", calm...)
 		v, err := openVideo(t.Context(), ffmpeg, path)
 		if err != nil {
 			t.Fatal(err)
@@ -115,7 +116,7 @@ func TestExportLimit(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "too long to fit in 10 MB") {
 			t.Errorf("error %v", err)
 		}
-		if n := files(t, filepath.Dir(path)); len(n) != 1 {
+		if n := mediatest.Files(t, filepath.Dir(path)); len(n) != 1 {
 			t.Errorf("files left: %v", n)
 		}
 	})

@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"image/color"
+	"instamark/internal/mediatest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,31 +11,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var red, blue = color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
-
-// redThenBlue is a video red for two seconds, then blue for two.
-func redThenBlue(t *testing.T, ffmpeg, name string, more ...string) string {
-	args := []string{"-f", "lavfi", "-i", "color=red:s=640x360:d=2[a];color=blue:s=640x360:d=2[b];[a][b]concat"}
-	return clip(t, ffmpeg, name, append(append(args, more...), "-pix_fmt", "yuv420p")...)
-}
-
 func TestFrameAt(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
-	flat := redThenBlue(t, ffmpeg, "flat.mp4")
+	ffmpeg := mediatest.FFmpeg(t)
+	flat := mediatest.RedThenBlue(t, ffmpeg, "flat.mp4")
 	for name, path := range map[string]string{
 		"plain":       flat,
-		"upright":     clip(t, ffmpeg, "a.mp4", "-display_rotation", "90", "-i", flat, "-c", "copy"),
-		"longer song": redThenBlue(t, ffmpeg, "b.mp4", "-f", "lavfi", "-i", "sine=d=4.7"),
+		"upright":     mediatest.Clip(t, ffmpeg, "a.mp4", "-display_rotation", "90", "-i", flat, "-c", "copy"),
+		"longer song": mediatest.RedThenBlue(t, ffmpeg, "b.mp4", "-f", "lavfi", "-i", "sine=d=4.7"),
 	} {
 		v, err := openVideo(t.Context(), ffmpeg, path)
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		for at, want := range map[float64]color.Color{0: red, v.at: v.frame.At(9, 9), 1.9: red, 2.1: blue, v.duration.Seconds(): blue} {
+		for at, want := range map[float64]color.Color{0: mediatest.Red, v.at: v.frame.At(9, 9), 1.9: mediatest.Red, 2.1: mediatest.Blue, v.duration.Seconds(): mediatest.Blue} {
 			frame, err := v.frameAt(t.Context(), ffmpeg, at)
 			if err != nil {
 				t.Errorf("%s at %v: %v", name, at, err)
-			} else if frame.Rect != v.frame.Rect || !near(frame.At(9, 9), want, 12) {
+			} else if frame.Rect != v.frame.Rect || !mediatest.Near(frame.At(9, 9), want, 12) {
 				t.Errorf("%s at %v: %v %v, want %v", name, at, frame.Rect, frame.At(9, 9), want)
 			}
 		}
@@ -42,8 +35,8 @@ func TestFrameAt(t *testing.T) {
 }
 
 func TestSeek(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
-	path := redThenBlue(t, ffmpeg, "a.mp4")
+	ffmpeg := mediatest.FFmpeg(t)
+	path := mediatest.RedThenBlue(t, ffmpeg, "a.mp4")
 	a, tt, dir := batch(t, map[string]string{"b.mp4": "320x180"}, "b.mp4")
 	click(t, tt, "Remove the video")
 	tt.DropFiles(ui.Point{X: 400, Y: 300}, path)
@@ -57,7 +50,7 @@ func TestSeek(t *testing.T) {
 			time.Sleep(time.Millisecond)
 			tt.Frame()
 		}
-		if got := a.frame.Peek().At(9, 9); !near(got, want, 12) || a.shownAt != a.at.Peek() {
+		if got := a.frame.Peek().At(9, 9); !mediatest.Near(got, want, 12) || a.shownAt != a.at.Peek() {
 			t.Errorf("shows %v of %v, %v, want %v", a.shownAt, a.at.Peek(), got, want)
 		}
 	}
@@ -74,15 +67,15 @@ func TestSeek(t *testing.T) {
 	if at := a.at.Peek(); at < 3 || at > 4 {
 		t.Errorf("dragged to %v", at)
 	}
-	wait(blue)
+	wait(mediatest.Blue)
 	tt.Drag(ui.Point{X: box.X + box.W*0.9, Y: y}, ui.Point{X: box.X + 2, Y: y})
-	wait(red)
+	wait(mediatest.Red)
 
 	// A look is not changed by it, nor is what was exported.
 	click(t, tt, "Add Watermark")
 	settle(t, a, tt)
 	tt.Drag(ui.Point{X: box.X + 2, Y: y}, ui.Point{X: box.X + box.W*0.9, Y: y})
-	wait(blue)
+	wait(mediatest.Blue)
 	if a.phase.Peek() != saved {
 		t.Error("seeking forgets the export")
 	}

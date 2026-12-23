@@ -1,6 +1,7 @@
 package main
 
 import (
+	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -25,7 +26,7 @@ func TestSettings(t *testing.T) {
 
 	a, tt := open()
 	tt.Advance(2 * saveDelay)
-	if n := files(t, dir); len(n) != 0 {
+	if n := mediatest.Files(t, dir); len(n) != 0 {
 		t.Errorf("saved %v before any change", n)
 	}
 	tt.DropFiles(ui.Point{X: 400, Y: 300}, svg)
@@ -67,7 +68,7 @@ func TestSettings(t *testing.T) {
 	if c, _ := open(); c.kind.Peek() != textMark || c.logo.Peek() == nil {
 		t.Error("the last change is lost, or the SVG with it")
 	}
-	if n := files(t, dir); len(n) != 1 {
+	if n := mediatest.Files(t, dir); len(n) != 1 {
 		t.Errorf("files left: %v", n)
 	}
 }

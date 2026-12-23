@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -47,8 +48,8 @@ func disabled(t *testing.T, tt *ui.Tester, name string) bool {
 }
 
 func TestView(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
-	path := clip(t, ffmpeg, "clip.mp4", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=2", "-pix_fmt", "yuv420p")
+	ffmpeg := mediatest.FFmpeg(t)
+	path := mediatest.Clip(t, ffmpeg, "clip.mp4", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=2", "-pix_fmt", "yuv420p")
 	svg := filepath.Join(t.TempDir(), "Logo.SVG")
 	os.WriteFile(svg, []byte(testSVG), 0o600)
 
@@ -309,9 +310,9 @@ func TestTurnAndOutline(t *testing.T) {
 	preview, marked, off := a.mark.Peek().preview(original.frame, original.size, a.peekPlacement()), 0, 0
 	for y := range original.size.Y {
 		for x := range original.size.X {
-			if !near(preview.At(x, y), original.frame.At(x, y), 40) {
+			if !mediatest.Near(preview.At(x, y), original.frame.At(x, y), 40) {
 				marked++
-				if !near(exported.frame.At(x, y), preview.At(x, y), 60) {
+				if !mediatest.Near(exported.frame.At(x, y), preview.At(x, y), 60) {
 					off++
 				}
 			}

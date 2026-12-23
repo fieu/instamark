@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"instamark/internal/mediatest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,12 +28,12 @@ func hdrClip(t *testing.T, ffmpeg, transfer string, c color.Color) string {
 	if err := png.Encode(f, toHDR(img, transfer)); err != nil {
 		t.Fatal(err)
 	}
-	return clip(t, ffmpeg, "a.mov", "-loop", "1", "-t", "2", "-i", path, "-vf", "scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc="+transfer,
+	return mediatest.Clip(t, ffmpeg, "a.mov", "-loop", "1", "-t", "2", "-i", path, "-vf", "scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc="+transfer,
 		"-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1", "-color_primaries", "bt2020", "-color_trc", transfer, "-colorspace", "bt2020nc", "-color_range", "tv")
 }
 
 func TestHDR(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
+	ffmpeg := mediatest.FFmpeg(t)
 	if !canHEVC(t.Context(), ffmpeg) {
 		t.Skip("no libx265")
 	}
@@ -58,7 +59,7 @@ func TestHDR(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if v.transfer != transfer || !near(v.frame.At(300, 200), blue, 13) {
+				if v.transfer != transfer || !mediatest.Near(v.frame.At(300, 200), blue, 13) {
 					t.Errorf("opened as %q, %v, want %v", v.transfer, v.frame.At(300, 200), blue)
 				}
 				mark := image.NewRGBA(image.Rect(0, 0, 100, 60))
@@ -83,10 +84,10 @@ func TestHDR(t *testing.T) {
 				}
 				// The preview of HLG is off by up to 14 itself, as its curve works on
 				// each color alone, and the quickest encoder by a little more.
-				if c := got.frame.At(250, 130); !near(c, orange, 17) {
+				if c := got.frame.At(250, 130); !mediatest.Near(c, orange, 17) {
 					t.Errorf("the watermark is %v, want %v", c, orange)
 				}
-				if c := got.frame.At(500, 300); !near(c, blue, 14) {
+				if c := got.frame.At(500, 300); !mediatest.Near(c, blue, 14) {
 					t.Errorf("the video is %v, want %v", c, blue)
 				}
 				info, _ := exec.Command(ffmpeg, "-hide_banner", "-i", out).CombinedOutput()
@@ -107,8 +108,8 @@ func TestHDR(t *testing.T) {
 // TestChip exports with the video chip, or without one if this computer has
 // none that ffmpeg can use.
 func TestChip(t *testing.T) {
-	ffmpeg := testFFmpeg(t)
-	path := clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "color=c=0x406080:r=25:d=2:s=640x360", "-pix_fmt", "yuv420p")
+	ffmpeg := mediatest.FFmpeg(t)
+	path := mediatest.Clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "color=c=0x406080:r=25:d=2:s=640x360", "-pix_fmt", "yuv420p")
 	v, err := openVideo(t.Context(), ffmpeg, path)
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +124,7 @@ func TestChip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c := fullFrame(t, ffmpeg, out).At(250, 130); !near(c, orange, 8) {
+		if c := mediatest.FullFrame(t, ffmpeg, out).At(250, 130); !mediatest.Near(c, orange, 8) {
 			t.Errorf("the watermark is %v", c)
 		}
 	}
