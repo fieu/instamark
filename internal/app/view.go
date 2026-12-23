@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -398,7 +399,7 @@ var (
 	small  = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	danger = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
 	stage  = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Gap(18), s.Padding(0, 28, 16), s.Background(s.Hex(stageColor)))
-	panel  = s.Of(s.Width(280), s.Shrink(0), s.Height(s.Fill))
+	panel  = s.Of(s.Width(280), s.Shrink(0), s.Height(s.Fill), s.Background(s.Palette.Background))
 	quiet  = s.Of(s.Height(30), s.Shrink(0), s.BorderWidth(0), s.Background(s.Transparent))
 	row    = s.Of(quiet, s.Height(44), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Padding(0, 6), s.Gap(10), s.Justify(s.Start), s.Checked(s.Background(s.Palette.SurfacePressed)))
 )
@@ -439,7 +440,7 @@ func (a *app) view() {
 	a.lookForFFmpeg()
 
 	over := ui.NewSignal(false)
-	ui.Box().Style(fill, s.Background(s.Palette.Background)).OnFileDrop(a.drop).OnFileDragOver(over.Set).Children(func() {
+	ui.Box().Style(fill, s.Background(s.Hex(stageColor))).OnFileDrop(a.drop).OnFileDragOver(over.Set).Children(func() {
 		// The editor stays as it is while the phase or the video changes.
 		ui.DynamicOn(func() phase {
 			switch p := a.phase.Get(); p {
@@ -462,8 +463,24 @@ func (a *app) view() {
 	})
 }
 
+const (
+	fadeTime = 450 * time.Millisecond // of one view into the next
+	patience = 250 * time.Millisecond // before the window says that it opens a video
+)
+
+// fading is how a view with an Enter comes in, after delay. Leaving, it stays
+// under the next one until that is in, so that what both show does not blink.
+func fading(delay time.Duration) s.Attr {
+	return s.Of(ui.Animate(&ui.Transition{
+		Opacity:      true,
+		Animation:    ui.Animation{Duration: fadeTime, Ease: ui.EaseInOut, Delay: delay},
+		ExitDelay:    fadeTime,
+		ExitDuration: patience,
+	}), s.Exit(s.Opacity(0)))
+}
+
 func (a *app) emptyView(over *ui.Signal[bool]) {
-	ui.Column().Style(fill, s.Padding(0, 28, 16), s.Gap(14), s.Background(s.Hex(stageColor))).Children(func() {
+	ui.Column().Style(fill, fading(0), s.Padding(0, 28, 16), s.Gap(14), s.Background(s.Hex(stageColor))).Children(func() {
 		titleBar(false, func() {})
 		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), center, s.Gap(16), s.Padding(24), s.Radius(18), s.BorderWidth(1), s.Background(s.Hex("#141417")),
 			ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Dynamic(func() s.Attr {
@@ -510,11 +527,14 @@ func (a *app) nextMark() {
 }
 
 func (a *app) openingView() {
-	ui.Column().DragWindow().Style(fill, center, s.Gap(16), s.Background(s.Hex(stageColor))).Children(func() {
-		ui.Text(a.activity)
-		ui.ProgressBar(a.progress).Label(a.activity).Style(s.Width(280))
-		a.pendingText()
-		ui.Button("Cancel").OnClick(a.stopWork)
+	ui.Column().DragWindow().Style(fill, fading(patience), s.Enter(s.Opacity(0)), s.Padding(0, 28, 16), s.Background(s.Hex(stageColor))).Children(func() {
+		titleBar(false, func() {})
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), center, s.Gap(16)).Children(func() {
+			ui.Text(a.activity)
+			ui.ProgressBar(a.progress).Label(a.activity).Style(s.Width(280))
+			a.pendingText()
+			ui.Button("Cancel").OnClick(a.stopWork)
+		})
 	})
 }
 
@@ -523,7 +543,7 @@ func (a *app) problemText(more ...s.Attr) {
 }
 
 func (a *app) editor() {
-	ui.Row().Style(fill).Children(func() {
+	ui.Row().Style(fill, fading(0), s.Enter(s.Opacity(0)), s.Exit()).Children(func() {
 		ui.Column().Style(stage).Children(func() {
 			titleBar(false, func() {
 				ui.Text(func() string {
