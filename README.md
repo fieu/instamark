@@ -31,7 +31,8 @@ and the arrow keys nudge the watermark once the preview is clicked, ten times as
 far with Shift. On Windows it is Ctrl instead of ⌘.
 
 A video can be trimmed: move along its timeline and set the start and the end
-there, with the buttons or the I and O keys. Each video in the list has its own
+there, with the buttons or the I and O keys. The arrow keys move along it by up
+to a second, ten times as far with Shift. Each video in the list has its own
 trim, which lasts until the app closes (`trim.go`).
 
 Exports are H.264 and AAC in an `.mp4`, named `<video>-instamark.mp4`. HDR videos

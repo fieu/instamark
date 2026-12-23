@@ -44,18 +44,30 @@ func (t trim) endingAt(at, duration, least time.Duration) trim {
 	return t
 }
 
-// args are what ffmpeg takes to keep the part: before its input, and before its
-// output. The length goes with the output, as chapters past the end stay
-// otherwise.
-func (t trim) args() (input, output []string) {
+// cut is how ffmpeg keeps the part: what goes before its input, the start of its
+// filter, and what goes before its output.
+//
+// The picture shown at the start may be of an earlier frame, long before in a
+// screen recording that stood still, and ffmpeg may land on a later one where a
+// file has no index, as .mts files. So it reads from a while before the start,
+// which is at 0 then, and streamselect repeats the last frame there: it puts one
+// out whenever either input has one, and nullsrc's only one is at 0.
+func (t trim) cut() (input []string, filter string, output []string) {
 	seconds := func(d time.Duration) string { return strconv.FormatFloat(d.Seconds(), 'f', 3, 64) }
+	filter = "[0:V:0]"
 	if t.start > 0 {
-		input = []string{"-ss", seconds(t.start)}
+		early := min(t.start, 5*time.Second)
+		input = []string{"-noaccurate_seek", "-itsoffset", "-" + seconds(early), "-ss", seconds(t.start - early)}
+		filter = "nullsrc=s=16x16:r=1/1000000[start];[start][0:V:0]streamselect=inputs=2:map=1,trim=start=0,"
+		output = []string{"-af", "atrim=start=0"}
 	}
 	if t.end > 0 {
-		output = []string{"-t", seconds(t.end - t.start)}
+		// The length goes with the output, as chapters past the end stay
+		// otherwise. The last frame may be meant to last beyond it.
+		length := seconds(t.end - t.start)
+		output = append(output, "-t", length, "-bsf:v", "setts=pts=PTS:dts=DTS:duration='min(DURATION,"+length+"/TB-PTS)'")
 	}
-	return input, output
+	return input, filter, output
 }
 
 // shownItem is the video in the list that the preview shows, or nil.
@@ -98,7 +110,7 @@ func (a *app) setTrim(t trim) {
 		return
 	}
 	it.trim.Set(t)
-	a.redo(it)
+	a.requeue(it)
 }
 
 // keptBar marks the part to keep under the timeline of a video of a duration.
@@ -123,8 +135,8 @@ func (a *app) keptBar(duration time.Duration) {
 func (a *app) trimControls(duration time.Duration) {
 	look := s.Of(s.Height(26), s.FontSize(12), s.Padding(0, 10), s.Shrink(0))
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Button("Set Start").Tooltip("Start the video at the time shown  " + ui.ShortcutText(0, ui.KeyI)).OnClick(a.trimStart).Style(look)
-		ui.Button("Set End").Tooltip("End the video at the time shown  " + ui.ShortcutText(0, ui.KeyO)).OnClick(a.trimEnd).Style(look)
+		ui.Button("Set Start").Tooltip(withKey("Start the video at the time shown", 0, ui.KeyI)).OnClick(a.trimStart).Style(look)
+		ui.Button("Set End").Tooltip(withKey("End the video at the time shown", 0, ui.KeyO)).OnClick(a.trimEnd).Style(look)
 		ui.Text(func() string {
 			t := a.shownTrim()
 			if t == (trim{}) {

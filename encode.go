@@ -164,12 +164,12 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 		base += "," + toSDR(v.transfer) + "," + toYUV + ",format=yuv420p"
 		tags = []string{"-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"}
 	}
-	filter := fmt.Sprintf("[0:V:0]%s[v];[1:v]%s,format=yuva420p%s[m];[v][m]overlay=%d:%d:format=%s", base, toYUV, depth, at.X, at.Y, planes)
+	seek, source, stop := enc.part.cut()
+	filter := fmt.Sprintf("%s%s[v];[1:v]%s,format=yuva420p%s[m];[v][m]overlay=%d:%d:format=%s", source, base, toYUV, depth, at.X, at.Y, planes)
 	// run encodes to output with args, whose progress goes from one fraction of the
 	// whole to another. What is shown never goes back, as ffmpeg's does a little
 	// at times, and a pass done again would.
 	shown, length := 0.0, enc.part.length(v.duration)
-	seek, stop := enc.part.args()
 	tags = append(tags, stop...)
 	run := func(filter string, from, to float64, output string, args ...string) error {
 		args = append(append(slices.Clone(seek), "-i", v.path, "-f", "png_pipe", "-i", "pipe:0",

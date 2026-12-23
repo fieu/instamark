@@ -447,7 +447,7 @@ func (a *app) emptyView(over *ui.Signal[bool]) {
 			})).Children(func() {
 			ui.Text("Drop videos here").Style(heading(34))
 			ui.Text("Add a text or image watermark and save copies. Your originals stay as they are.").Style(muted, s.TextAlign(s.Center))
-			ui.PrimaryButton("Choose Videos…").Tooltip(withKey("Choose videos", ui.KeyO)).OnClick(a.chooseVideos).Style(primary, s.Padding(0, 24))
+			ui.PrimaryButton("Choose Videos…").Tooltip(withKey("Choose videos", ui.Cmd, ui.KeyO)).OnClick(a.chooseVideos).Style(primary, s.Padding(0, 24))
 			a.nextMark()
 			a.problemText()
 			ui.Button("Try Again").OnClick(func() { a.show(a.items.Peek()[0]) }).
@@ -664,7 +664,7 @@ func (a *app) footer() {
 				return fmt.Sprintf("Add Watermark to %d Videos", n)
 			}
 			return "Add Watermark"
-		}).Tooltip(withKey("Save copies with the watermark", ui.KeyEnter)).
+		}).Tooltip(withKey("Save copies with the watermark", ui.Cmd, ui.KeyEnter)).
 			Disabled(func() bool { return a.left() == 0 }).OnClick(a.export).Style(primary)
 	}
 }

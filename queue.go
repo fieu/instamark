@@ -459,11 +459,11 @@ func (a *app) stopWork() {
 // changed notes that the videos done are not as they would be made now.
 func (a *app) changed() {
 	a.edition++
-	a.redo(a.items.Peek()...)
+	a.requeue(a.items.Peek()...)
 }
 
-// redo makes videos ready to export again.
-func (a *app) redo(items ...*item) {
+// requeue makes videos ready to export again.
+func (a *app) requeue(items ...*item) {
 	for _, it := range items {
 		if it.state.Peek() != unreadable {
 			it.state.Set(waiting)

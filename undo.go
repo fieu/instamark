@@ -109,6 +109,6 @@ func (a *app) shortcuts() {
 }
 
 // withKey is a tooltip that tells a shortcut too.
-func withKey(tip string, key ui.Key) string {
-	return tip + "  " + ui.ShortcutText(ui.Cmd, key)
+func withKey(tip string, mods ui.Modifiers, key ui.Key) string {
+	return tip + "  " + ui.ShortcutText(mods, key)
 }

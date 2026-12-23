@@ -84,6 +84,74 @@ func TestExportTrimmed(t *testing.T) {
 	})
 }
 
+// TestTrimSources cuts videos whose pictures do not come at an even pace from
+// the start of a file that is easy to seek in.
+func TestTrimSources(t *testing.T) {
+	ffmpeg := testFFmpeg(t)
+	const ms = time.Millisecond
+	turning := func(name string, more ...string) string { // from red to blue as its sound starts, at 3 of 6 seconds
+		return clip(t, ffmpeg, name, append([]string{"-f", "lavfi", "-i", "color=red:s=320x180:d=3[a];color=blue:s=320x180:d=3[b];[a][b]concat",
+			"-f", "lavfi", "-i", "sine=d=3,adelay=3000", "-pix_fmt", "yuv420p", "-c:v", "libx264"}, more...)...)
+	}
+	broadcast := turning("a.mts", "-g", "50", "-sc_threshold", "0")
+	held := turning("held.mp4", "-vf", "select='lt(t,1)+gte(t,3)*lt(t,3.5)'", "-fps_mode", "vfr") // as a screen recording
+	late := turning("late.mp4", "-af", "atrim=start=3")
+	for _, tt := range []struct {
+		name, path string
+		part       trim
+		length     time.Duration
+		turns      float64
+	}{
+		{"broadcast", broadcast, trim{2500 * ms, 4500 * ms}, 2 * time.Second, 0.5},
+		{"held at the start", held, trim{2 * time.Second, 5 * time.Second}, 3 * time.Second, 1},
+		{"held at the end", held, trim{end: 5 * time.Second}, 5 * time.Second, 3},
+		{"held at both, for a limit", held, trim{2 * time.Second, 5 * time.Second}, 3 * time.Second, 1},
+		{"late sound", late, trim{2 * time.Second, 5 * time.Second}, 3 * time.Second, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			v, err := openVideo(t.Context(), ffmpeg, tt.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			enc := encoding{speed: defaultSpeed, part: tt.part}
+			if strings.HasSuffix(tt.name, "limit") {
+				enc.limit = 100_000
+			}
+			out, err := v.export(t.Context(), ffmpeg, t.TempDir(), image.NewRGBA(image.Rect(0, 0, 10, 10)), image.Point{}, enc, func(float64) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := openVideo(t.Context(), ffmpeg, out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := got.duration - tt.length; d.Abs() > 80*ms {
+				t.Errorf("lasts %v, want %v", got.duration, tt.length)
+			}
+			// As a player shows it: the last picture until then.
+			shown := func(at float64) color.Color {
+				path := filepath.Join(t.TempDir(), "frame.png")
+				if log, err := exec.Command(ffmpeg, "-v", "error", "-i", out, "-vf", "fps=50:start_time=0,trim=end="+strconv.FormatFloat(at, 'f', 2, 64), "-update", "1", path).CombinedOutput(); err != nil {
+					t.Fatalf("%v: %s", err, log)
+				}
+				return fullFrame(t, ffmpeg, path).At(160, 90)
+			}
+			for at, want := range map[float64]color.Color{0.06: red, tt.turns - 0.08: red, tt.turns + 0.08: blue} {
+				if c := shown(at); !near(c, want, 25) {
+					t.Errorf("at %v: %v, want %v", at, c, want)
+				}
+			}
+			if tt.path == late { // whose sound has no silence to find the end of
+				return
+			}
+			if at := soundStarts(t, ffmpeg, out); max(at-tt.turns, tt.turns-at) > 0.08 {
+				t.Errorf("the sound starts at %v, want %v", at, tt.turns)
+			}
+		})
+	}
+}
+
 func TestTrimChapters(t *testing.T) {
 	ffmpeg := testFFmpeg(t)
 	chapters := filepath.Join(t.TempDir(), "chapters.txt")
@@ -197,6 +265,27 @@ func TestTrim(t *testing.T) {
 	tt.Key(0, ui.KeyO)
 	check(trim{400 * ms, 1400 * ms}, trim{})
 
+	// The arrows move along the timeline finely enough to choose a time.
+	if err := tt.Focus("Time"); err != nil {
+		t.Fatal(err)
+	}
+	for _, press := range []struct {
+		mods ui.Modifiers
+		key  ui.Key
+		want float64
+	}{{0, ui.KeyRight, 1.1}, {0, ui.KeyDown, 1}, {ui.Shift, ui.KeyLeft, 0}, {ui.Shift, ui.KeyUp, 1}} {
+		if press.want == 1.1 {
+			at(1)
+		}
+		tt.Key(press.mods, press.key)
+		if got := a.at.Peek(); max(got-press.want, press.want-got) > 0.001 {
+			t.Errorf("%v goes to %v, want %v", press.key, got, press.want)
+		}
+	}
+	if step := seekStep(time.Hour); step != 1 {
+		t.Errorf("steps of %v in an hour", step)
+	}
+
 	// A text takes the letters itself.
 	if err := tt.Focus("Watermark text"); err != nil {
 		t.Fatal(err)
@@ -247,6 +336,9 @@ func TestTrim(t *testing.T) {
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+	if e := tt.StaticEffects(); len(e) > 0 {
+		t.Errorf("effects that follow nothing at %v", e)
 	}
 }
 

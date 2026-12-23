@@ -91,7 +91,17 @@ func (a *app) timeline() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string { return clock(a.at.Get()) }).Style(small)
 				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-					ui.Slider(a.at, 0, v.duration.Seconds()).Label("Time").Style(s.Width(s.Fill))
+					ui.Slider(a.at, 0, v.duration.Seconds()).Label("Time").Style(s.Width(s.Fill)).OnKey(func(e ui.KeyEvent) bool {
+						by := map[ui.Key]float64{ui.KeyLeft: -1, ui.KeyDown: -1, ui.KeyRight: 1, ui.KeyUp: 1}[e.Key] * seekStep(v.duration)
+						if by == 0 || e.Mods&^ui.Shift != 0 {
+							return false
+						}
+						if e.Mods == ui.Shift {
+							by *= 10
+						}
+						a.at.Set(max(0, min(a.at.Peek()+by, v.duration.Seconds())))
+						return true
+					})
 					a.keptBar(v.duration)
 				})
 				ui.Text(clock(v.duration.Seconds())).Style(small)
@@ -100,6 +110,10 @@ func (a *app) timeline() {
 		})
 	})
 }
+
+// seekStep is how far an arrow key moves along the timeline, in seconds. A
+// slider's own step grows with the length, too far to trim a long video.
+func seekStep(duration time.Duration) float64 { return min(1, duration.Seconds()/20) }
 
 // clock writes seconds as 1:05 or 1:02:05.
 func clock(seconds float64) string {

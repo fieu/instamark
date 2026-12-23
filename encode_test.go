@@ -90,8 +90,8 @@ func TestExportLimit(t *testing.T) {
 				t.Errorf("%d bytes, for a limit of %d", info.Size(), tt.limit)
 			}
 			want := v.duration
-			if tt.name == "trimmed" {
-				want = 6 * time.Second
+			if tt.part.end > 0 {
+				want = tt.part.end - tt.part.start
 			}
 			if d := got.duration - want; d.Abs() > 150*time.Millisecond || got.duration == 0 {
 				t.Errorf("lasts %v, want %v", got.duration, want)

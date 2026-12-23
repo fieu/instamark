@@ -49,7 +49,7 @@ func (a *app) list() {
 }
 
 func (a *app) addMore() {
-	ui.Button("").Label("Add Videos").Tooltip(withKey("Choose videos", ui.KeyO)).Disabled(a.busy).OnClick(a.chooseVideos).
+	ui.Button("").Label("Add Videos").Tooltip(withKey("Choose videos", ui.Cmd, ui.KeyO)).Disabled(a.busy).OnClick(a.chooseVideos).
 		Style(s.Height(32), s.Grow(1), s.MinWidth(0), s.Shrink(0), s.Background(s.Transparent), s.BorderWidth(1), s.BorderStyle(s.Dashed), s.BorderColor(s.Palette.Border)).
 		Children(func() {
 			ui.Text(func() string {
