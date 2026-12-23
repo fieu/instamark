@@ -266,6 +266,8 @@ Things move when they change, so that the change can be followed. Nothing moves 
 - **`ui.Snappy`** (period of 500 ms, bounce of 0.15) for nearly everything: rows joining, leaving and moving in the list, the mark of the chosen place, the arrow of a fold, the drop area and the main button.
 - **`ui.Bouncy`** (period of 500 ms, bounce of 0.3) for the tick of a finished export only, which grows from 30%. It is the one moment to celebrate.
 
+Opening videos fades the editor in over the empty screen, in 450 ms on an ease-in-out curve, as a fade has nothing to spring. The empty screen stays under it until then, so that the logo does not blink. "Opening video…" shows only when that takes longer than 250 ms.
+
 A row comes in from 8 below while it fades in, and only fades as it leaves. The drop area grows to 100.8% under dragged files, and the main button shrinks to 98.5% while pressed. These springs follow the system's setting for less motion by themselves.
 
 ## Components

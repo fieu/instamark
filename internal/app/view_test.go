@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"image"
 	"os"
 	"path/filepath"
@@ -207,6 +208,34 @@ func TestTitleBar(t *testing.T) {
 		if logo, ok := tt.Find("Instamark"); !ok || logo.X < bar.Left || logo.Y+logo.H > bar.Height {
 			t.Errorf("%s: the app's name is at %v", name, logo)
 		}
+	}
+}
+
+// A video fades into the editor, and one that opens quickly shows nothing on
+// the way.
+func TestFadeIntoEditor(t *testing.T) {
+	a, tt, dir := batch(t, map[string]string{"a.mp4": "320x180"}, "a.mp4")
+	panel := func() uint8 { return tt.Image().RGBAAt(930, 300).R } // beside its controls
+	tt.Advance(time.Second)
+	editor := panel()
+	a.reset()
+	tt.Advance(time.Second)
+	stage := tt.Image()
+
+	a.add([]string{filepath.Join(dir, "a.mp4")})
+	tt.Frame()
+	tt.Advance(patience / 2)
+	if !bytes.Equal(tt.Image().Pix, stage.Pix) {
+		t.Error("the window changes before the video had time to open")
+	}
+	a.jobs.Wait()
+	tt.Frame()
+	first := panel()
+	tt.Advance(fadeTime / 2)
+	middle := panel()
+	tt.Advance(time.Second)
+	if last := panel(); last != editor || first >= middle || middle >= last {
+		t.Errorf("the panel goes %d, %d, %d, want up to %d", first, middle, last, editor)
 	}
 }
 
