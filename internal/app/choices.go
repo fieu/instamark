@@ -35,7 +35,7 @@ func parseLimit(text string) (limit string, ok bool) {
 // speeds are x264's presets to choose from, and the video chip.
 var speeds = []choice{
 	{video.OnChip, "Fast"},
-	{"medium", "Balanced"},
+	{video.DefaultSpeed, "Balanced"},
 	{"slow", "Best quality"},
 }
 

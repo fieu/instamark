@@ -111,6 +111,7 @@ func Encoded(t *testing.T, format string, img image.Image) []byte {
 	return out.Bytes()
 }
 
+// Red and Blue are the colors that RedThenBlue and Halves have.
 var Red, Blue = color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
 
 // RedThenBlue is a video red for two seconds, then blue for two.

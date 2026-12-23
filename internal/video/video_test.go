@@ -133,7 +133,7 @@ func TestOpenNotVideo(t *testing.T) {
 
 // TestRealDownload downloads the build for this machine and exports with it.
 //
-//	INSTAMARK_DOWNLOAD=1 go test -run RealDownload
+//	INSTAMARK_DOWNLOAD=1 go test -run RealDownload ./internal/video
 func TestRealDownload(t *testing.T) {
 	if os.Getenv("INSTAMARK_DOWNLOAD") == "" {
 		t.Skip("INSTAMARK_DOWNLOAD is not set")

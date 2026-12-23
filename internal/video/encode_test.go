@@ -21,7 +21,7 @@ func TestFitIn(t *testing.T) {
 		ok      bool
 		w, h    int // about
 		fps     float64
-		minimum int64 // Video bits per second
+		minimum int64 // video bits per second
 	}{
 		{"a minute of 1080p", Video{Size: image.Pt(1920, 1080), FPS: 60, Duration: time.Minute}, 10e6, true, 1250, 704, 30, 1_100_000},
 		{"in more room", Video{Size: image.Pt(1920, 1080), FPS: 30, Duration: time.Minute}, 50e6, true, 1920, 1080, 30, 6_000_000},

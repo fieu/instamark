@@ -11,10 +11,10 @@ import (
 	"instamark/internal/ffmpeg"
 )
 
-// Speeds of an encoding are the presets of x264, and OnChip.
+// Two of the speeds of an encoding. The others are more of the presets of x264.
 const (
 	OnChip       = "hardware" // uses the computer's video chip
-	DefaultSpeed = "medium"
+	DefaultSpeed = "medium"   // a preset
 )
 
 // software is how the processor encodes at a speed.

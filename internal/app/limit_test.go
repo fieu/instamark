@@ -140,3 +140,11 @@ func TestCustomLimitRestored(t *testing.T) {
 		}
 	}
 }
+
+func TestNewEncoding(t *testing.T) {
+	for limit, want := range map[string]int64{"": 0, "10": 10_000_000, "250": 250_000_000} {
+		if got := newEncoding(limit, "slow"); got.Limit != want || got.Speed != "slow" {
+			t.Errorf("%q: %+v, want a limit of %d", limit, got, want)
+		}
+	}
+}
