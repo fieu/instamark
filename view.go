@@ -135,6 +135,9 @@ type app struct {
 	notify   func(title, body string)
 	starting func()                 // an export starts
 	showWork func(mygo.ProgressBar) // on the app's icon
+
+	checkUpdate func()
+	askToStop   func() bool // the export under way
 }
 
 func newApp() *app {
@@ -185,6 +188,8 @@ func newApp() *app {
 		notify:      func(string, string) {},
 		starting:    func() {},
 		showWork:    func(mygo.ProgressBar) {},
+		checkUpdate: func() {},
+		askToStop:   func() bool { return true },
 		findFFmpeg: func(ctx context.Context, progress func(float64)) (string, error) {
 			cache, err := mygo.App.Path(mygo.PathCache)
 			if err != nil {
@@ -453,7 +458,7 @@ func (a *app) emptyView(over *ui.Signal[bool]) {
 			ui.Button("Try Again").OnClick(func() { a.show(a.items.Peek()[0]) }).
 				Hidden(func() bool { return !a.retry.Get() })
 		})
-		credit()
+		a.credit()
 	})
 }
 
@@ -510,7 +515,7 @@ func (a *app) editor() {
 			a.screen()
 			a.timeline()
 			a.list()
-			credit()
+			a.credit()
 		})
 		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Shrink(0), s.Background(s.Palette.Border))
 		ui.Column().Style(panel).Children(func() {

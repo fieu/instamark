@@ -39,7 +39,7 @@ Get the file for your system from the
 | --- | --- | --- |
 | macOS 13 or later, Apple silicon or Intel | `instamark-…-mac.zip` | Unzip it and move Instamark to Applications |
 | Windows 10 or later | `instamark-setup-…-amd64.exe` | Installs the app for your account |
-| Windows 10 or later | `instamark-…-amd64.exe` | The app by itself, to run without installing |
+| Windows 10 or later | `instamark-…-amd64.zip` | The app by itself, to run without installing. Unzip it and keep `Instamark.exe` in its folder |
 
 ### The first launch
 
@@ -51,6 +51,19 @@ warn you the first time you open one.
   macOS 13 and 14 you can also Control-click the app and choose **Open**.
 - **Windows** may show "Windows protected your PC". Click **More info**, then
   **Run anyway**.
+
+### Updates
+
+Instamark looks for a new version soon after it opens, and then once a day. When
+there is one, it shows what changed and offers to install it, remind you later, or
+skip that version. After installing, it offers to restart, and asks first if an
+export is under way. Your settings and saved watermarks are kept.
+
+To look yourself, click **Check for Updates…** at the bottom of the window. On a
+Mac it is in the Instamark menu too.
+
+Versions up to 0.1.5 cannot update themselves: install a newer one by hand once.
+Instamark must also be able to write to the folder it is in.
 
 ## Use
 
@@ -155,6 +168,23 @@ version, and publishes them as a GitHub release
 make disk images, so the Mac app comes as a `.zip`. Pushes to `master` and pull
 requests run the same tests and builds without publishing.
 
+A release needs:
+
+- A section in [`CHANGELOG.md`](CHANGELOG.md) under its version, as `## 1.2.0`. The
+  update window shows it. Without one, the build of the tag fails.
+- The secret key that signs updates, in the Actions secret
+  `MYGO_UPDATER_PRIVATE_KEY`. Only builds of tags get it, and they fail without it.
+  Its public half is `updates.publicKey` in `mygo.json`.
+
+Keep a backup of the secret key, `mygo-update.key`, outside the repo. If it is lost,
+installed copies cannot update any more, and anyone who has it can ship code to
+them.
+
+Beside the downloads, a release holds the updates: an archive (`.tar.gz`) and a
+manifest (`update-….json`) for each system, and small updates from the last versions
+(`.delta`). Installed copies look at the latest release, so one marked as a
+prerelease is not offered to them.
+
 ### Test the ffmpeg download
 
 This downloads ffmpeg and exports a video with it:
@@ -190,6 +220,7 @@ Then upload it on GitHub, under Settings → General → Social preview.
 | `codec.go` | Encoding with the video chip or the processor |
 | `hdr.go` | HDR |
 | `trim.go` | Trimming |
+| `update.go` | Updates, and asking before quitting stops an export |
 | `fonts.go` | The fonts. To add one, put its file in `fonts/` and its license in `fonts/licenses/`, and add it to the list here |
 
 ## Credits

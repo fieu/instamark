@@ -2,3 +2,4 @@
 /docs/social/node_modules/
 /.mygo/
 mygo_windows_*.syso
+/mygo-update*.key

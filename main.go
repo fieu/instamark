@@ -22,6 +22,7 @@ func main() {
 			a.win.SetProgressBar(p)
 		}
 	}
+	a.useUpdates()
 	mygo.App.OnDidBecomeActive(func() { mygo.ClearNotifications() }) // seen in the window
 	mygo.App.WhenReady(func() {
 		// Without its settings the app still works, from the defaults.

@@ -5,5 +5,9 @@
   "out": "build",
   "resources": ["fonts/licenses"],
   "resourcesExclude": ["icon.png"],
-  "windows": { "installerInclude": "installer/windows.nsh" }
+  "windows": { "installerInclude": "installer/windows.nsh" },
+  "updates": {
+    "publicKey": "bIIVSnqb2rW8PIFhs+OWzyl3Gtgka+ul3gGs5PfdHXo=",
+    "github": "fieu/instamark"
+  }
 }

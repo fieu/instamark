@@ -1,6 +1,7 @@
 # Pushing a tag such as v1.2.0 tests the app, builds it for macOS and Windows
-# with the tag's version, and publishes both as a GitHub release. It all runs
-# on Linux, whose runners cost the least.
+# with the tag's version, and publishes both as a GitHub release, with the
+# signed updates that installed copies download. It all runs on Linux, whose
+# runners cost the least.
 #
 # Pushing to master tests and builds too, without publishing. That also fills
 # the cache of compiled packages: a tag's run reads the caches of master, but
@@ -31,6 +32,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      # Without the key, mygo build only warns, and installed copies could not
+      # update to the release.
+      - name: Check that the update key is there
+        if: github.ref_type == 'tag'
+        env:
+          HAS_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo "::error::A release needs the Actions secret MYGO_UPDATER_PRIVATE_KEY. See Release in the README."
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7 # caches modules and compiled packages
         with:
@@ -41,14 +53,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk fonts-noto-color-emoji nsis
       - run: go vet -v ./... && GOOS=windows go vet -v ./... && GOOS=darwin go vet -v ./...
       - run: go test -v ./...
-      - name: Build
-        env:
-          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }} # else mygo.json's
-        run: go tool mygo build -platform darwin/universal,windows/amd64 -version "$VERSION"
       # Off a Mac, MyGo makes no disk image and leaves the app as the Go linker
-      # signed it, which other Macs do not open. This signs it ad hoc, as MyGo
-      # does on a Mac.
-      - name: Sign and zip the Mac app
+      # signed it, which other Macs do not open. This has it signed ad hoc, as
+      # MyGo does on a Mac, before the update is made of it. It is set here
+      # only, as it would replace codesign in builds on a Mac.
+      - name: Set up signing the Mac app
         if: github.ref_type == 'tag'
         env:
           RCODESIGN: apple-codesign-0.29.0-x86_64-unknown-linux-musl
@@ -57,22 +66,38 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$RCODESIGN.tar.gz"
           echo "$SHA256  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
-          cd build/darwin-universal
-          "$RUNNER_TEMP/$RCODESIGN/rcodesign" sign Instamark.app
-          zip -qry "instamark-${GITHUB_REF_NAME#v}-mac.zip" Instamark.app
+          jq --arg sign "$RUNNER_TEMP/$RCODESIGN/rcodesign sign %1" '.macos.signCommand = $sign' mygo.json > "$RUNNER_TEMP/mygo.json"
+          cp "$RUNNER_TEMP/mygo.json" mygo.json
+      - name: Build
+        env:
+          # Signs the updates. Only a tag's build gets it.
+          MYGO_UPDATER_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.MYGO_UPDATER_PRIVATE_KEY || '' }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }} # else mygo.json's
+        run: go tool mygo build -platform darwin/universal,windows/amd64 -version "$VERSION"
+      # The Windows app by itself, for use without installing, is in a folder of
+      # its own, which its updates replace the files of.
+      - name: Zip the apps
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          (cd build/darwin-universal && zip -qry "instamark-$version-mac.zip" Instamark.app)
+          mkdir "$RUNNER_TEMP/Instamark"
+          tar -xzf "build/windows-amd64/instamark-$version-windows-amd64.tar.gz" -C "$RUNNER_TEMP/Instamark"
+          (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/build/windows-amd64/instamark-$version-amd64.zip" Instamark)
       - name: Publish
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The Windows app by itself, for use without installing.
-          exe="build/windows-amd64/instamark-${GITHUB_REF_NAME#v}-amd64.exe"
-          cp build/windows-amd64/Instamark.exe "$exe"
-          files=(build/darwin-universal/*-mac.zip build/windows-amd64/*-setup-*.exe "$exe")
+          shopt -s nullglob # the first release with updates has no deltas
+          files=(build/darwin-universal/*-mac.zip build/windows-amd64/*-setup-*.exe build/windows-amd64/*-amd64.zip build/*/*.tar.gz build/*/*.delta)
+          manifests=(build/darwin-universal/update-darwin-universal.json build/windows-amd64/update-windows-amd64.json)
           # The release exists already if the tag was made on its page, or if
           # this job runs again.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+            # Last, as apps download the files that these name.
+            gh release upload "$GITHUB_REF_NAME" "${manifests[@]}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag --generate-notes
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" "${manifests[@]}" --verify-tag --generate-notes
           fi
