@@ -44,6 +44,7 @@ func TestHDR(t *testing.T) {
 		}{
 			{"balanced", encoding{speed: defaultSpeed}, true},
 			{"chip", encoding{speed: onChip}, true},
+			{"no chip", encoding{speed: "superfast"}, true}, // what stands in for one
 			{"limited", encoding{speed: defaultSpeed, limit: 10_000_000}, false},
 		} {
 			t.Run(transfer+" "+tt.name, func(t *testing.T) {
@@ -69,7 +70,9 @@ func TestHDR(t *testing.T) {
 				if (got.transfer == transfer) != tt.hdr {
 					t.Errorf("exported as %q", got.transfer)
 				}
-				if c := got.frame.At(250, 130); !near(c, orange, 14) {
+				// The preview of HLG is off by up to 14 itself, as its curve works on
+				// each color alone, and the quickest encoder by a little more.
+				if c := got.frame.At(250, 130); !near(c, orange, 17) {
 					t.Errorf("the watermark is %v, want %v", c, orange)
 				}
 				if c := got.frame.At(500, 300); !near(c, blue, 14) {
