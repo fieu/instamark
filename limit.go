@@ -22,7 +22,7 @@ func (a *app) limitMenu(tip string) {
 		first = customLimit
 	}
 	chosen := ui.NewSignal(first)
-	asked := false // for the field, just now
+	justChosen := false // the field, which takes the focus then
 	use := func(limit string) {
 		a.limit.Set(limit)
 		if a.problem.Peek() == limitProblem {
@@ -34,7 +34,7 @@ func (a *app) limitMenu(tip string) {
 			a.ownLimit.Set(false)
 			use(v)
 		} else if !a.ownLimit.Peek() {
-			asked = true
+			justChosen = true
 			a.typedLimit.Set(a.limit.Peek())
 			a.ownLimit.Set(true)
 		}
@@ -48,10 +48,10 @@ func (a *app) limitMenu(tip string) {
 	ui.Show(a.ownLimit.Get, func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 0, 0, 62)).Children(func() { // under the menu
 			field := ui.TextInput(a.typedLimit).MaxLength(6).Label("File size in MB").Style(s.Width(64), s.Shrink(0))
-			if _, ok := parseLimit(a.typedLimit.Peek()); asked || !ok {
+			if justChosen || ui.Untrack(a.limitMissing) {
 				field.AutoFocus()
 			}
-			asked = false
+			justChosen = false
 			ui.Text(fmt.Sprintf("MB, %d to %d", minLimit, maxLimit)).Style(small)
 		})
 	})
@@ -59,12 +59,17 @@ func (a *app) limitMenu(tip string) {
 
 // limitName is how the folded controls call the limit.
 func (a *app) limitName() string {
-	if !a.ownLimit.Get() {
-		return nameOf(limits, a.limit.Get())
-	}
-	limit, ok := parseLimit(a.typedLimit.Get())
-	if !ok {
+	if a.limitMissing() {
 		return "Custom file size not set"
 	}
-	return "Under " + limit + " MB"
+	if name := nameOf(limits, a.limit.Get()); name != "" {
+		return name
+	}
+	return "Under " + a.limit.Get() + " MB"
+}
+
+// limitMissing is whether a limit is to be typed, and what is typed is none.
+func (a *app) limitMissing() bool {
+	_, ok := parseLimit(a.typedLimit.Get())
+	return a.ownLimit.Get() && !ok
 }

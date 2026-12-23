@@ -267,12 +267,10 @@ func (a *app) export() {
 		a.source.Focus()
 		return
 	}
-	if a.ownLimit.Peek() {
-		if _, ok := parseLimit(a.typedLimit.Peek()); !ok {
-			a.exportOpen.Set(true)
-			a.fail(limitProblem)
-			return
-		}
+	if ui.Untrack(a.limitMissing) {
+		a.exportOpen.Set(true)
+		a.fail(limitProblem)
+		return
 	}
 	if dir := a.folder.Peek(); dir != "" {
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {

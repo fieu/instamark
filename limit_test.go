@@ -95,4 +95,48 @@ func TestCustomLimit(t *testing.T) {
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("signals read once, outside any binding, at %v", u)
 	}
+	if e := tt.StaticEffects(); len(e) > 0 {
+		t.Errorf("effects that follow nothing: %v", e)
+	}
+}
+
+// A number that is not finished, or not one, is as it was after a restart, and
+// not a limit nobody chose.
+func TestCustomLimitRestored(t *testing.T) {
+	for typed, want := range map[string]string{
+		"35": "Under 35 MB", "20": "Under 20 MB",
+		"300": "Custom file size not set", "1000": "Custom file size not set", "7": "Custom file size not set", "": "Custom file size not set",
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		open := func() (*app, *ui.Tester) {
+			a := newApp()
+			if err := a.loadSettings(path); err != nil {
+				t.Fatal(err)
+			}
+			tt := ui.NewTester(func() {
+				a.view()
+				a.limitMenu("")
+				ui.Text(a.limitName)
+			}, 940, 620)
+			return a, tt
+		}
+		a, tt := open()
+		menu, _ := tt.AccessByRole(ui.RolePopUpButton, "File size")
+		tt.ClickAt(menu.Bounds.Center())
+		click(t, tt, "Custom…")
+		tt.Frame()
+		for _, r := range typed {
+			tt.Type(string(r))
+			tt.Frame()
+		}
+		if a.typedLimit.Peek() != typed {
+			t.Fatalf("typed %q for %q", a.typedLimit.Peek(), typed)
+		}
+		if err := a.saveSettings(); err != nil {
+			t.Fatal(err)
+		}
+		if _, tt = open(); !tt.HasText(want) {
+			t.Errorf("%q: texts %q after a restart, want %q", typed, tt.Texts(), want)
+		}
+	}
 }

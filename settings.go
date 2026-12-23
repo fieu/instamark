@@ -16,21 +16,27 @@ import (
 // next run.
 type settings struct {
 	look
-	Limit      string `json:"limitMB"`
-	Speed      string `json:"speed"`
-	Folder     string `json:"folder"`
-	LastFolder string `json:"lastFolder"`
-	LastLook   string `json:"lastLook,omitempty"`
-	StyleOpen  bool   `json:"styleOpen"`
-	ExportOpen bool   `json:"exportOpen"`
+	Limit      string  `json:"limitMB"`
+	Unfinished *string `json:"unfinishedLimit,omitempty"` // what is typed for a limit, when it is none
+	Speed      string  `json:"speed"`
+	Folder     string  `json:"folder"`
+	LastFolder string  `json:"lastFolder"`
+	LastLook   string  `json:"lastLook,omitempty"`
+	StyleOpen  bool    `json:"styleOpen"`
+	ExportOpen bool    `json:"exportOpen"`
 }
 
 const saveDelay = 300 * time.Millisecond // so that a drag is saved once, not at every move
 
 func (a *app) settings() settings {
+	var unfinished *string
+	if ui.Untrack(a.limitMissing) {
+		typed := a.typedLimit.Peek()
+		unfinished = &typed
+	}
 	return settings{
 		look:  ui.Untrack(a.look),
-		Limit: a.limit.Peek(), Speed: a.speed.Peek(),
+		Limit: a.limit.Peek(), Unfinished: unfinished, Speed: a.speed.Peek(),
 		Folder: a.folder.Peek(), LastFolder: a.lastFolder.Peek(),
 		LastLook: a.lastLook.Peek(), StyleOpen: a.styleOpen.Peek(), ExportOpen: a.exportOpen.Peek(),
 	}
@@ -60,6 +66,10 @@ func (a *app) loadSettings(path string) error {
 	a.limit.Set(limit)
 	a.ownLimit.Set(custom)
 	a.typedLimit.Set(limit)
+	if st.Unfinished != nil {
+		a.ownLimit.Set(true)
+		a.typedLimit.Set(*st.Unfinished)
+	}
 	if st.Speed == "superfast" || st.Speed == "veryfast" { // there were more once
 		st.Speed = onChip
 	}
@@ -82,12 +92,12 @@ func (a *app) watchSettings() {
 		shadow bool
 		logo   *logo
 		placement
-		limit, speed, folder, lastFolder, lastLook string
-		styleOpen, exportOpen                      bool
+		limit, typedLimit, speed, folder, lastFolder, lastLook string
+		ownLimit, styleOpen, exportOpen                        bool
 	}
 	first := true
 	ui.Watch(func() choices {
-		return choices{a.kind.Get(), a.text.Get(), a.font.Get(), a.color.Get(), a.shadow.Get(), a.logo.Get(), a.placement(), a.limit.Get(), a.speed.Get(), a.folder.Get(), a.lastFolder.Get(), a.lastLook.Get(), a.styleOpen.Get(), a.exportOpen.Get()}
+		return choices{a.kind.Get(), a.text.Get(), a.font.Get(), a.color.Get(), a.shadow.Get(), a.logo.Get(), a.placement(), a.limit.Get(), a.typedLimit.Get(), a.speed.Get(), a.folder.Get(), a.lastFolder.Get(), a.lastLook.Get(), a.ownLimit.Get(), a.styleOpen.Get(), a.exportOpen.Get()}
 	}, func(choices, choices) {
 		if first {
 			first = false
