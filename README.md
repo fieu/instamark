@@ -15,7 +15,7 @@ A native app for macOS and Windows.
 
 ## Features
 
-- **Text or image:** type a text in one of 14 fonts and any color, or use an SVG,
+- **Text or image:** type a text in the font and color you like, or use an SVG,
   PNG, JPG or BMP.
 - **Style:** a shadow or an outline makes text stand out. A watermark can also
   repeat across the whole video.
@@ -24,7 +24,7 @@ A native app for macOS and Windows.
 - **Saved watermarks:** keep the ones you use often under a name.
 - **Many videos at once:** drop in videos, or folders of them.
 - **Trimming:** choose where each video starts and ends.
-- **HDR:** HLG and PQ videos stay HDR.
+- **HDR:** HLG and PQ videos stay HDR, unless you limit the file size.
 - **File size limit:** make files small enough for the site or app you share
   them on.
 
@@ -56,14 +56,16 @@ warn you the first time you open one.
 
 1. Drop videos or folders on the window, or choose videos with the button.
 2. Type a text, or choose an image. You can also drop an image on the window.
-3. Pick a place for the watermark, or drag it on the video.
+3. Pick a place for the watermark, or drag it on the video. A repeated one covers
+   the whole video instead.
 4. Click **Add Watermark**.
 
 The copies are saved next to the originals as `<video>-instamark.mp4`, or in a
-folder you choose under **Export**.
+folder you choose under **Export**. If that name is taken, the copy gets a number,
+as in `<video>-instamark-2.mp4`.
 
 A folder adds every video in it and its subfolders, except hidden files and
-earlier exports (`*-instamark.mp4`).
+earlier exports.
 
 To trim a video, move along its timeline and click **Set Start** or **Set End**.
 Each video in the list has its own trim, which lasts until the app closes.
@@ -74,10 +76,10 @@ Each video in the list has its own trim, which lasts until the app closes.
 | --- | --- | --- |
 | Add videos | <kbd>⌘</kbd> <kbd>O</kbd> | <kbd>Ctrl</kbd> <kbd>O</kbd> |
 | Export | <kbd>⌘</kbd> <kbd>Return</kbd> | <kbd>Ctrl</kbd> <kbd>Enter</kbd> |
-| Bring back what was last removed or deleted | <kbd>⌘</kbd> <kbd>Z</kbd> | <kbd>Ctrl</kbd> <kbd>Z</kbd> |
+| Undo the last removal, or change to a saved watermark | <kbd>⌘</kbd> <kbd>Z</kbd> | <kbd>Ctrl</kbd> <kbd>Z</kbd> |
 | Set the start or the end of the video | <kbd>I</kbd> or <kbd>O</kbd> | <kbd>I</kbd> or <kbd>O</kbd> |
 | Move the watermark, after a click on the preview | Arrow keys | Arrow keys |
-| Move along the timeline, after a click on it | Arrow keys | Arrow keys |
+| Move along the timeline by up to a second, after a click on it | Arrow keys | Arrow keys |
 | Move ten times as far | <kbd>Shift</kbd> + arrow keys | <kbd>Shift</kbd> + arrow keys |
 
 ### Settings
@@ -105,14 +107,15 @@ Vision's extra data is not kept.
 - **Best quality** takes the longest.
 
 **File size** is the original quality, under 10, 20 or 50 MB, or any whole number
-from 8 to 250 MB. To fit a limit, Instamark reduces the picture, and frame rates
-above 30, only as far as it must for the video to look sharp. The processor does
-this at every speed, and the file's size is checked before it is saved.
+from 8 to 250 MB. To fit a limit, Instamark lowers frame rates above
+30 to 30 if needed, and shrinks the picture only as far as it must to look sharp.
+The processor does this at every speed, usually in two passes, and the file size is
+checked before the file is saved.
 
 ## ffmpeg
 
 Instamark uses the [ffmpeg](https://ffmpeg.org) installed on your computer if it
-has `libx264`. Otherwise it downloads ffmpeg 9.1 when you first open a video,
+has `libx264`. Otherwise it downloads a static build of ffmpeg 9.1 when you first open a video,
 checks its SHA-256, and keeps it in the app's cache. The builds are from
 [Martin Riedl](https://ffmpeg.martin-riedl.de) for macOS and
 [Gyan Doshi](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) for Windows.
@@ -137,7 +140,8 @@ go tool mygo build -platform darwin/universal,windows/amd64
 ```
 
 This puts the apps in `build/`. The Windows installer is made with NSIS. On a Mac,
-install it with `brew install makensis`. If `makensis` fails with
+install it with `brew install makensis`, and on Debian or Ubuntu with
+`sudo apt install nsis`. If `makensis` fails with
 `std::bad_alloc`, set a locale first: `export LANG=en_US.UTF-8`.
 
 On Windows, add `-skip-installer`: the installer can only be made on macOS or
@@ -177,12 +181,12 @@ $env:INSTAMARK_DOWNLOAD = 1; go test -run RealDownload .
 
 ## Credits
 
-- **Fonts:** from [Google Fonts](https://github.com/google/fonts), under the SIL
+- **Fonts:** built into the app from `fonts/`. They are from [Google Fonts](https://github.com/google/fonts), under the SIL
   Open Font License or Apache 2.0. Their licenses are in
   [`fonts/licenses`](fonts/licenses) and ship with the app.
-- **Sounds:** success, warning and error of the Studio set from
+- **Sounds:** in `sounds/`. They are the success, warning and error of the Studio set from
   [UI SFX](https://uisfx.com), in the public domain (CC0), converted to WAV.
-- **Heart icon:** from [Tabler Icons](https://github.com/tabler/tabler-icons),
+- **Heart icon:** in `icons/`, from [Tabler Icons](https://github.com/tabler/tabler-icons),
   under the MIT license, which ships with the fonts'.
 - **ffmpeg:** the builds that Instamark downloads are licensed under the GPL.
 
