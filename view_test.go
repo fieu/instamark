@@ -230,6 +230,8 @@ func TestTitleBar(t *testing.T) {
 
 func TestTurnAndOutline(t *testing.T) {
 	a, tt, dir := batch(t, map[string]string{"a.mp4": "640x360"}, "a.mp4")
+	tt.Resize(940, 1000) // so that no control has to be scrolled to, whatever the fonts
+	tt.Frame()
 	typeAngle := func(typed string) {
 		t.Helper()
 		click(t, tt, "Type the angle")
