@@ -68,9 +68,10 @@ under the MIT license, which ships with the fonts'.
 ## ffmpeg
 
 Instamark uses the ffmpeg installed on the machine if it has `libx264`.
-Otherwise it downloads a static build from
-[ffmpeg-static](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1),
-checks its SHA-256 and keeps it in the app's cache. That build is licensed
+Otherwise it downloads a static build of ffmpeg 9.1 from
+[Martin Riedl](https://ffmpeg.martin-riedl.de) for macOS or
+[Gyan Doshi](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) for Windows,
+checks its SHA-256 and keeps it in the app's cache. Those builds are licensed
 under the GPL. To test the download and an export with it:
 
 ```sh

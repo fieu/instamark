@@ -1,8 +1,8 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,9 +16,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,17 +28,16 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// build is a gzipped static ffmpeg to download where none is installed.
+// build is a zip archive with a static ffmpeg, to download where none is
+// installed.
 type build struct{ url, sha256 string }
 
-const releaseURL = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/"
-
 var (
-	windowsBuild = build{releaseURL + "ffmpeg-win32-x64.gz", "8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77"}
+	windowsBuild = build{"https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip", "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"}
 
 	builds = map[string]build{
-		"darwin/arm64":  {releaseURL + "ffmpeg-darwin-arm64.gz", "8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa"},
-		"darwin/amd64":  {releaseURL + "ffmpeg-darwin-x64.gz", "929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106"},
+		"darwin/arm64":  {"https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip", "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"},
+		"darwin/amd64":  {"https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip", "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e"},
 		"windows/amd64": windowsBuild,
 		"windows/arm64": windowsBuild, // Windows on ARM runs x64 programs
 	}
@@ -64,9 +65,9 @@ func installedFFmpeg() []string {
 // findFFmpeg returns the first installed ffmpeg that can export, else the one
 // in cacheDir, which it downloads if needed, reporting progress from 0 to 1.
 func findFFmpeg(ctx context.Context, installed []string, cacheDir string, progress func(float64)) (string, error) {
-	name := "ffmpeg-6.1.1"
+	name, old := "ffmpeg-9.1", "ffmpeg-6.1.1" // which earlier versions downloaded
 	if runtime.GOOS == "windows" {
-		name += ".exe"
+		name, old = name+".exe", old+".exe"
 	}
 	cached := filepath.Join(cacheDir, name)
 	for _, path := range append(installed, cached) {
@@ -85,6 +86,7 @@ func findFFmpeg(ctx context.Context, installed []string, cacheDir string, progre
 	if err := b.download(ctx, cached, progress); err != nil {
 		return "", fmt.Errorf("Could not download ffmpeg: %w", err)
 	}
+	os.Remove(filepath.Join(cacheDir, old))
 	return cached, nil
 }
 
@@ -119,19 +121,28 @@ func (b build) download(ctx context.Context, dst string, progress func(float64))
 		return errors.New("the file is not the one expected")
 	}
 
-	if _, err := archive.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	unzip, err := gzip.NewReader(archive)
+	files, err := zip.NewReader(archive, counter.done)
 	if err != nil {
 		return err
 	}
+	i := slices.IndexFunc(files.File, func(f *zip.File) bool {
+		name := path.Base(f.Name)
+		return name == "ffmpeg" || name == "ffmpeg.exe"
+	})
+	if i < 0 {
+		return errors.New("there is no ffmpeg in the file")
+	}
+	packed, err := files.File[i].Open()
+	if err != nil {
+		return err
+	}
+	defer packed.Close()
 	program, err := os.CreateTemp(filepath.Dir(dst), "ffmpeg-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(program.Name())
-	_, err = io.Copy(program, unzip)
+	_, err = io.Copy(program, packed)
 	if err = errors.Join(err, program.Close()); err != nil {
 		return err
 	}
