@@ -30,13 +30,16 @@ func main() {
 			log.Print("settings: ", err)
 		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Instamark",
-			Width:     940,
-			Height:    720,
-			MinWidth:  720,
-			MinHeight: 600,
-			StateKey:  "main",
-			Content:   ui.View(a.view),
+			Title:           "Instamark",
+			Width:           940,
+			Height:          780,
+			MinWidth:        720,
+			MinHeight:       600,
+			StateKey:        "main",
+			Content:         ui.View(a.view),
+			TitleBarStyle:   mygo.TitleBarHidden,
+			TitleBarHeight:  44,
+			BackgroundColor: stageColor,
 		})
 	})
 	err := mygo.App.Run()

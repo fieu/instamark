@@ -320,19 +320,15 @@ func (a *app) rectIn(frame image.Point) image.Rectangle {
 }
 
 var (
-	fill    = s.Of(s.Width(s.Fill), s.Height(s.Fill))
-	center  = s.Of(s.Align(s.Center), s.Justify(s.Center))
-	heading = s.Of(s.FontSize(22), s.FontWeight(s.Bold))
-	muted   = s.TextColor(s.Palette.TextMuted)
-	small   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	danger  = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
-	zone    = s.Of(fill, center, s.Gap(14), s.Padding(24), s.Radius(14), s.BorderWidth(2), s.BorderStyle(s.Dashed), s.BorderColor(s.Palette.Border))
-	stage   = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Gap(16), s.Padding(20), s.Background(s.Palette.Surface))
-	panel   = s.Of(s.Width(280), s.Shrink(0), s.Height(s.Fill))
-	cell    = s.Of(s.Grow(1), s.Height(30), s.Padding(0), center)
-	quiet   = s.Of(s.Height(30), s.Shrink(0), s.BorderWidth(0), s.Background(s.Transparent))
-	row     = s.Of(quiet, s.Height(44), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Padding(0, 6), s.Gap(10), s.Justify(s.Start), s.Checked(s.Background(s.Palette.SurfacePressed)))
-	chosen  = s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
+	fill   = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	center = s.Of(s.Align(s.Center), s.Justify(s.Center))
+	muted  = s.TextColor(s.Palette.TextMuted)
+	small  = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	danger = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
+	stage  = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Gap(18), s.Padding(0, 28, 16), s.Background(s.Hex(stageColor)))
+	panel  = s.Of(s.Width(280), s.Shrink(0), s.Height(s.Fill))
+	quiet  = s.Of(s.Height(30), s.Shrink(0), s.BorderWidth(0), s.Background(s.Transparent))
+	row    = s.Of(quiet, s.Height(44), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Padding(0, 6), s.Gap(10), s.Justify(s.Start), s.Checked(s.Background(s.Palette.SurfacePressed)))
 )
 
 var positions = [9]string{
@@ -344,6 +340,7 @@ var positions = [9]string{
 // view makes the window's interface. It runs once, as the window opens.
 func (a *app) view() {
 	a.ctx = ui.Current()
+	a.ctx.SetTheme(theme)
 	a.mark = ui.NewMemo(func() *watermark {
 		if a.kind.Get() == textMark {
 			return textWatermark(a.text.Get(), fontNamed(a.font.Get()), a.color.Get(), a.shadow.Get())
@@ -366,12 +363,7 @@ func (a *app) view() {
 	ui.Watch(a.work, func(now, _ mygo.ProgressBar) { a.showWork(now) })
 
 	over := ui.NewSignal(false)
-	ui.Box().Style(fill, s.Background(func() s.Color {
-		if over.Get() && !a.busy() {
-			return s.Palette.SurfaceHover
-		}
-		return s.Palette.Background
-	})).OnFileDrop(a.drop).OnFileDragOver(over.Set).Children(func() {
+	ui.Box().Style(fill, s.Background(s.Palette.Background)).OnFileDrop(a.drop).OnFileDragOver(over.Set).Children(func() {
 		// The editor stays as it is while the phase or the video changes.
 		ui.DynamicOn(func() phase {
 			switch p := a.phase.Get(); p {
@@ -382,7 +374,7 @@ func (a *app) view() {
 		}, func(p phase) {
 			switch p {
 			case empty:
-				a.emptyView()
+				a.emptyView(over)
 			case opening:
 				a.openingView()
 			default:
@@ -392,12 +384,19 @@ func (a *app) view() {
 	})
 }
 
-func (a *app) emptyView() {
-	ui.Column().Style(fill, s.Padding(24, 20, 16), s.Gap(14)).Children(func() {
-		ui.Column().Style(zone, s.Height(s.Auto), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Text("Drop videos here").Style(heading)
+func (a *app) emptyView(over *ui.Signal[bool]) {
+	ui.Column().Style(fill, s.Padding(0, 28, 16), s.Gap(14), s.Background(s.Hex(stageColor))).Children(func() {
+		titleBar(false, func() {})
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), center, s.Gap(16), s.Padding(24), s.Radius(18), s.BorderWidth(1), s.Background(s.Hex("#141417")),
+			ui.Animate(&ui.Transition{Animation: ui.Snappy}), s.Dynamic(func() s.Attr {
+				if over.Get() {
+					return s.Of(s.BorderColor(s.Palette.Accent), s.Scale(1.008))
+				}
+				return s.BorderColor(s.Palette.Border)
+			})).Children(func() {
+			ui.Text("Drop videos here").Style(heading(34))
 			ui.Text("Add a text or image watermark and save copies. Your originals stay as they are.").Style(muted, s.TextAlign(s.Center))
-			ui.PrimaryButton("Choose Videos…").OnClick(a.chooseVideos)
+			ui.PrimaryButton("Choose Videos…").OnClick(a.chooseVideos).Style(primary, s.Padding(0, 24))
 			ui.Text(func() string {
 				if l := a.logo.Get(); l != nil {
 					return "Watermark: " + l.name
@@ -413,7 +412,7 @@ func (a *app) emptyView() {
 }
 
 func (a *app) openingView() {
-	ui.Column().Style(fill, center, s.Gap(16)).Children(func() {
+	ui.Column().DragWindow().Style(fill, center, s.Gap(16), s.Background(s.Hex(stageColor))).Children(func() {
 		ui.Text(a.activity)
 		ui.ProgressBar(a.progress).Label("Opening").Style(s.Width(280))
 		ui.Button("Cancel").OnClick(a.stopWork)
@@ -425,24 +424,27 @@ func (a *app) problemText() {
 }
 
 func (a *app) editor() {
-	preview := ui.NewMemo(func() ui.ImageSource {
-		v := a.video.Get()
-		if v == nil {
-			return nil
-		}
-		return ui.NewBitmap(a.mark.Get().preview(a.frame.Get(), v.size, a.placement()))
-	})
 	ui.Row().Style(fill).Children(func() {
 		ui.Column().Style(stage).Children(func() {
-			a.draggable(ui.Image(preview).Label("Preview").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)))
+			titleBar(false, func() {
+				ui.Text(func() string {
+					if v := a.video.Get(); v != nil {
+						return filepath.Base(v.path)
+					}
+					return ""
+				}).Style(small, s.MaxLines(1))
+			})
+			a.screen()
 			a.timeline()
 			a.list()
 			credit()
 		})
+		ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Shrink(0), s.Background(s.Palette.Border))
 		ui.Column().Style(panel).Children(func() {
+			titleBar(true, func() {})
 			// In a low window the controls scroll, and the buttons stay in view.
 			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Padding(20), s.Gap(18)).Disabled(a.busy).Children(a.controls)
+				ui.Column().Style(s.Padding(0, 20, 16), s.Gap(14)).Disabled(a.busy).Children(a.controls)
 			})
 			ui.Column().Style(s.Padding(12, 20, 20), s.Gap(12)).Children(func() {
 				a.problemText()
@@ -499,54 +501,47 @@ func (a *app) draggable(el ui.Element) {
 }
 
 func (a *app) controls() {
-	a.savedLooks()
-	ui.Segmented(a.kind, "Text", "Image").FillEqually().Label("Watermark type")
-	ui.Dynamic(func() {
-		if a.kind.Get() == textMark {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				ui.TextInput(a.text).Placeholder("Your watermark").Label("Watermark text").AutoFocus()
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					a.fontPicker()
-					ui.ColorWell(a.color).Label("Text color")
+	group("Watermark", func() {
+		a.savedLooks()
+		ui.Segmented(a.kind, "Text", "Image").FillEqually().Label("Watermark type")
+		ui.Dynamic(func() {
+			if a.kind.Get() == textMark {
+				ui.Column().Style(s.Gap(8)).Children(func() {
+					ui.TextInput(a.text).Placeholder("Your watermark").Label("Watermark text").AutoFocus()
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						a.fontPicker()
+						ui.ColorWell(a.color).Label("Text color")
+					})
+					ui.Checkbox(a.shadow, "Shadow, to stand out on any video")
 				})
-				ui.Checkbox(a.shadow, "Shadow, to stand out on any video")
+				return
+			}
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				ui.Button(func() string {
+					if l := a.logo.Get(); l != nil {
+						return l.name
+					}
+					return "Choose Image…"
+				}).OnClick(a.chooseLogo)
+				ui.Text(func() string {
+					if l := a.logo.Get(); l != nil {
+						return l.warning
+					}
+					return "SVG, PNG, JPG or BMP. You can also drop one on the window."
+				}).Style(small).Hidden(func() bool { l := a.logo.Get(); return l != nil && l.warning == "" })
 			})
-			return
-		}
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			ui.Button(func() string {
-				if l := a.logo.Get(); l != nil {
-					return l.name
-				}
-				return "Choose Image…"
-			}).OnClick(a.chooseLogo)
-			ui.Text(func() string {
-				if l := a.logo.Get(); l != nil {
-					return l.warning
-				}
-				return "SVG, PNG, JPG or BMP. You can also drop one on the window."
-			}).Style(small).Hidden(func() bool { l := a.logo.Get(); return l != nil && l.warning == "" })
 		})
 	})
-	ui.Checkbox(a.repeat, "Repeat across the video")
-	ui.Column().Style(s.Gap(6)).Disabled(a.repeat).Children(func() {
-		ui.Text("Position (or drag it on the video)").Style(small)
-		for row := range 3 {
-			ui.Row().Style(s.Gap(6)).Children(func() {
-				for col := range 3 {
-					i := row*3 + col
-					ui.Button("").Label(positions[i]).Tooltip(positions[i]).
-						Checked(func() bool { return a.position.Get() == preset(i) }).
-						OnClick(func() { a.position.Set(preset(i)) }).
-						Style(cell, chosen).
-						Children(func() { ui.Text("•") })
-				}
-			})
-		}
+	rule()
+	group("Placement", func() {
+		ui.Text("Pick a place, or drag it on the video.").Style(small, s.Margin(-6, 0, 0))
+		a.positionPicker()
+		ui.Checkbox(a.repeat, "Repeat across the video")
+		slider("Size", a.size, minSize)
+		slider("Opacity", a.opacity, minOpacity)
 	})
-	slider("Size", a.size, minSize)
-	slider("Opacity", a.opacity, minOpacity)
-	ui.Column().Style(s.Gap(8)).Children(func() {
+	rule()
+	group("Export", func() {
 		menu("File size", a.limit, limits, "Smaller files are for sharing, on Discord or WhatsApp for example. The picture shrinks as far as it must to stay sharp.")
 		menu("Speed", a.speed, speeds, "Taking more time over a video makes it look better at the same file size. The video chip is quickest, but its files are larger. Without one, and for a limited file size, the processor does the work.")
 		a.saveTo()
@@ -563,7 +558,7 @@ func (a *app) fontPicker() {
 	}
 	sel := ui.SelectBase(a.font)
 	sel.Trigger.Label("Font").Style(s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 10), s.Gap(8),
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Radius(6),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Radius(theme.Radius),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 		ui.DynamicOn(a.font.Get, func(name string) {
 			ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), face(fontNamed(name)))
@@ -603,12 +598,10 @@ func menu(name string, value *ui.Signal[string], choices []choice, tip string) {
 }
 
 func slider(name string, value *ui.Signal[float64], lo float64) {
-	ui.Column().Style(s.Gap(6)).Children(func() {
-		ui.Row().Style(s.Justify(s.SpaceBetween)).Children(func() {
-			ui.Text(name).Style(small)
-			ui.Textf("%.0f%%", value).Style(small)
-		})
-		ui.Slider(value, lo, 100).Label(name)
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(name).Style(small, s.Width(54), s.Shrink(0))
+		ui.Slider(value, lo, 100).Label(name).Style(s.Grow(1), s.MinWidth(0))
+		ui.Textf("%.0f%%", value).Style(small, s.Width(36), s.Shrink(0), s.TextAlign(s.End))
 	})
 }
 
@@ -635,9 +628,16 @@ func (a *app) footer() {
 			case len(out) == 1:
 				title, detail = "Video saved", filepath.Base(out[0])
 			}
-			ui.Text(title).Style(s.FontWeight(s.Bold))
-			ui.Text(detail).Style(small)
-			ui.PrimaryButton(revealLabel()).OnClick(func() { a.revealAll(a.exported()...) })
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				if bad == 0 {
+					tick()
+				}
+				ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Text(title).Style(heading(14))
+					ui.Text(detail).Style(small)
+				})
+			})
+			ui.PrimaryButton(revealLabel()).OnClick(func() { a.revealAll(a.exported()...) }).Style(primary)
 			if bad > 0 {
 				ui.Button("Try Failed Again").OnClick(a.export)
 			}
@@ -650,7 +650,7 @@ func (a *app) footer() {
 					return fmt.Sprintf("Add Watermark to %d Videos", n)
 				}
 				return "Add Watermark"
-			}).Disabled(func() bool { return a.mark.Get() == nil || a.left() == 0 }).OnClick(a.export)
+			}).Disabled(func() bool { return a.mark.Get() == nil || a.left() == 0 }).OnClick(a.export).Style(primary)
 		})
 	}
 }

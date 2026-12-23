@@ -194,3 +194,27 @@ func TestCredit(t *testing.T) {
 		a.reset()
 	}
 }
+
+// The window's own buttons are over the top of the view, on the side the system
+// has them.
+func TestTitleBar(t *testing.T) {
+	_, tt, _ := batch(t, map[string]string{"a.mp4": "320x180"}, "a.mp4")
+	for name, bar := range map[string]ui.TitleBar{
+		"macOS":   {Height: 44, Left: 78, Bottom: 30},
+		"Windows": {Height: 44, Right: 138, Bottom: 44},
+	} {
+		tt.SetTitleBar(bar)
+		tt.Frame()
+		tt.Frame()
+		heading, ok := tt.Find("Watermark")
+		if !ok {
+			t.Fatalf("%s: texts %q", name, tt.Texts())
+		}
+		if bar.Right > 0 && heading.Y < bar.Height {
+			t.Errorf("%s: the controls start at %v, under the window's buttons", name, heading.Y)
+		}
+		if video, _ := tt.Find("Preview"); video.Y < bar.Bottom {
+			t.Errorf("%s: the video starts at %v", name, video.Y)
+		}
+	}
+}

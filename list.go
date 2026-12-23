@@ -49,7 +49,8 @@ func (a *app) row(it *item) {
 	})
 	bad := func() bool { st := it.state.Get(); return st == failed || st == unreadable }
 	// The scroll bar shows in the room on the right.
-	line.Style(s.Width(s.Fill), s.Padding(0, 12, 0, 0), s.Height(rowHeight), s.Shrink(0), s.Gap(4), s.Align(s.Center)).Children(func() {
+	line.Style(ui.Animate(&ui.Transition{Animation: ui.Snappy, Position: true, Opacity: true, Pose: true}), s.Enter(s.Opacity(0), s.Y(8)), s.Exit(s.Opacity(0)),
+		s.Width(s.Fill), s.Padding(0, 12, 0, 0), s.Height(rowHeight), s.Shrink(0), s.Gap(4), s.Align(s.Center)).Children(func() {
 		ui.Button("").Label(it.name()).Tooltip(func() string {
 			if bad() {
 				return it.problem.Get()
