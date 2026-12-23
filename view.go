@@ -43,18 +43,12 @@ type logo struct {
 }
 
 func newLogo(name string, data []byte) (*logo, error) {
-	mark, err := pictureWatermark(data)
-	if errors.Is(err, image.ErrFormat) {
-		mark, err = svgWatermark(data)
-	}
+	mark, err := imageWatermark(data)
 	if err != nil {
 		return nil, err
 	}
 	l := &logo{name: name, data: data, mark: mark}
-	if mark.svg == nil {
-		return l, nil
-	}
-	if missing := mark.svg.Unsupported(); len(missing) > 0 {
+	if missing := mark.unsupported(); len(missing) > 0 {
 		l.warning = "Not shown: " + strings.Join(missing, ", ")
 	}
 	return l, nil
@@ -203,7 +197,7 @@ func newApp() *app {
 
 func (a *app) placement() placement {
 	repeat := a.repeat.Get()
-	return placement{a.position.Get(), a.size.Get(), a.opacity.Get(), repeat, a.angleOf(repeat).Get()}
+	return placement{position: a.position.Get(), size: a.size.Get(), opacity: a.opacity.Get(), repeat: repeat, angle: a.angleOf(repeat).Get()}
 }
 
 // peekPlacement is placement for where nothing follows its changes.
@@ -601,7 +595,7 @@ func (a *app) draggable(el ui.Element) {
 // fontPicker is a ui.Select whose options show in their own fonts.
 func (a *app) fontPicker() {
 	face := func(f font) s.Attr {
-		if f.file == "" {
+		if f.system() {
 			return s.Of()
 		}
 		return s.Of(s.Font(f.name), s.FontWeight(f.weight))

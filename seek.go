@@ -13,7 +13,7 @@ import (
 )
 
 // frameAt reads the video's frame at a time, the size of v.frame.
-func (v *video) frameAt(ctx context.Context, ffmpeg string, seconds float64) (*image.RGBA, error) {
+func (v *video) frameAt(ctx context.Context, program string, seconds float64) (*image.RGBA, error) {
 	size := v.frame.Rect.Size()
 	filter := fmt.Sprintf("%s,scale=%d:%d", normalize, size.X, size.Y)
 	if v.transfer != "" {
@@ -25,7 +25,7 @@ func (v *video) frameAt(ctx context.Context, ffmpeg string, seconds float64) (*i
 	for _, back := range []float64{0, 0.2, 1} {
 		out.Reset()
 		log.Reset()
-		cmd := command(ctx, ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
+		cmd := command(ctx, program, "-hide_banner", "-nostdin", "-loglevel", "error",
 			"-ss", strconv.FormatFloat(max(0, seconds-back), 'f', 3, 64), "-i", v.path,
 			"-map", "0:V:0", "-frames:v", "1", "-vf", filter,
 			"-f", "rawvideo", "-pix_fmt", "rgba", "-")

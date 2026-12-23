@@ -9,8 +9,11 @@ import (
 	"sync"
 )
 
-// onChip is the speed that uses the computer's video chip.
-const onChip = "hardware"
+// Speeds are the presets of x264, and onChip.
+const (
+	onChip       = "hardware" // uses the computer's video chip
+	defaultSpeed = "medium"
+)
 
 // software is how the processor encodes at a speed.
 func software(speed string, hdr bool) []string {
@@ -41,7 +44,7 @@ var chipFound sync.Map
 
 // hardware is how the computer's video chip encodes v, or nil without one that
 // works, which only trying tells.
-func (v *video) hardware(ctx context.Context, ffmpeg string, hdr bool) []string {
+func (v *video) hardware(ctx context.Context, program string, hdr bool) []string {
 	args := func(chip []string) []string {
 		codec, format := []string{"-c:v", "h264_" + chip[0]}, []string{"-pix_fmt", "nv12"}
 		if hdr {
@@ -54,16 +57,16 @@ func (v *video) hardware(ctx context.Context, ffmpeg string, hdr bool) []string 
 		return append(append(codec, chip[1:]...), format...)
 	}
 	type key struct {
-		ffmpeg string
+		program string
 		hdr    bool
 	}
 	candidates := chips[runtime.GOOS]
-	found, ok := chipFound.Load(key{ffmpeg, hdr})
+	found, ok := chipFound.Load(key{program, hdr})
 	if !ok {
 		found = -1
 		for i, chip := range candidates {
 			trial := append([]string{"-v", "error", "-f", "lavfi", "-i", "color=s=640x360:r=30:d=0.2"}, args(chip)...)
-			if command(ctx, ffmpeg, append(trial, "-f", "null", "-")...).Run() == nil {
+			if command(ctx, program, append(trial, "-f", "null", "-")...).Run() == nil {
 				found = i
 				break
 			}
@@ -71,7 +74,7 @@ func (v *video) hardware(ctx context.Context, ffmpeg string, hdr bool) []string 
 				return nil
 			}
 		}
-		chipFound.Store(key{ffmpeg, hdr}, found)
+		chipFound.Store(key{program, hdr}, found)
 	}
 	if found.(int) < 0 {
 		return nil
@@ -80,7 +83,7 @@ func (v *video) hardware(ctx context.Context, ffmpeg string, hdr bool) []string 
 }
 
 // canHEVC tells whether an ffmpeg can write HDR.
-func canHEVC(ctx context.Context, ffmpeg string) bool {
-	out, err := command(ctx, ffmpeg, "-hide_banner", "-encoders").Output()
+func canHEVC(ctx context.Context, program string) bool {
+	out, err := command(ctx, program, "-hide_banner", "-encoders").Output()
 	return err == nil && bytes.Contains(out, []byte(" libx265 "))
 }

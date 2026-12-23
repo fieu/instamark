@@ -39,7 +39,7 @@ var fontFiles embed.FS
 // loadFonts makes the fonts known to the text system, once.
 var loadFonts = sync.OnceValue(func() error {
 	for _, f := range fonts {
-		if f.file == "" {
+		if f.system() {
 			continue
 		}
 		data, err := fontFiles.ReadFile("fonts/" + f.file + ".ttf")
@@ -63,11 +63,13 @@ func fontNamed(name string) font {
 	return fonts[0]
 }
 
+func (f font) system() bool { return f.file == "" }
+
 // family is the font as a CSS font-family, with the system's for the letters
 // it lacks.
 func (f font) family() string {
 	const system = "system-ui, sans-serif"
-	if f.file == "" {
+	if f.system() {
 		return system
 	}
 	return "'" + f.name + "', " + system

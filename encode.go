@@ -17,69 +17,11 @@ import (
 	"time"
 )
 
-// choice is one of the options of a menu: the value saved, and its name.
-type choice struct{ value, name string }
-
-// limits are the file sizes to choose from, in megabytes of a million bytes,
-// the smaller of the two that sites may mean.
-var limits = []choice{
-	{"", "Original quality"},
-	{"10", "Under 10 MB"},
-	{"20", "Under 20 MB"},
-	{"50", "Under 50 MB"},
-}
-
-// The least and the most that a limit typed instead may be.
-const minLimit, maxLimit = 8, 250
-
-// parseLimit reads a limit typed as a whole number of megabytes. ok is false
-// for one that is not to be used.
-func parseLimit(text string) (limit string, ok bool) {
-	mb, err := strconv.Atoi(strings.TrimSpace(text))
-	if err != nil || mb < minLimit || mb > maxLimit {
-		return "", false
-	}
-	return strconv.Itoa(mb), true
-}
-
-// speeds are x264's presets to choose from, and the video chip.
-var speeds = []choice{
-	{onChip, "Fast"},
-	{"medium", "Balanced"},
-	{"slow", "Best quality"},
-}
-
-const defaultSpeed = "medium"
-
-func nameOf(choices []choice, value string) string {
-	for _, c := range choices {
-		if c.value == value {
-			return c.name
-		}
-	}
-	return ""
-}
-
-// valid returns value if it is one of choices, else the fallback.
-func valid(choices []choice, value, fallback string) string {
-	for _, c := range choices {
-		if c.value == value {
-			return value
-		}
-	}
-	return fallback
-}
-
 // encoding is how to write a video.
 type encoding struct {
 	limit int64  // the most bytes the file may have, or 0
-	speed string // of speeds
+	speed string // onChip or one of x264's presets
 	part  trim   // of the video to keep
-}
-
-func newEncoding(limit, speed string) encoding {
-	mb, _ := strconv.ParseInt(limit, 10, 64)
-	return encoding{limit: mb * 1_000_000, speed: speed}
 }
 
 // fit is what a video is reduced to for a limit.
@@ -128,8 +70,8 @@ func (v *video) fitIn(limit int64, length time.Duration) (f fit, ok bool) {
 //
 // An HDR video stays one, unless it has to fit a limit: such files go to sites
 // that want ordinary ones.
-func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA, at image.Point, enc encoding, progress func(float64)) (string, error) {
-	hdr := v.transfer != "" && enc.limit == 0 && canHEVC(ctx, ffmpeg)
+func (v *video) export(ctx context.Context, program, dir string, mark *image.RGBA, at image.Point, enc encoding, progress func(float64)) (string, error) {
+	hdr := v.transfer != "" && enc.limit == 0 && canHEVC(ctx, program)
 	var picture image.Image = mark
 	if hdr {
 		picture = toHDR(mark, v.transfer)
@@ -174,7 +116,7 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 	run := func(filter string, from, to float64, output string, args ...string) error {
 		args = append(append(slices.Clone(seek), "-i", v.path, "-f", "png_pipe", "-i", "pipe:0",
 			"-filter_complex", filter+"[out]", "-map", "[out]"), append(args, append(tags, output)...)...)
-		_, err := runFFmpeg(ctx, ffmpeg, markPNG.Bytes(), func(at time.Duration) {
+		_, err := runFFmpeg(ctx, program, markPNG.Bytes(), func(at time.Duration) {
 			if length > 0 {
 				shown = max(shown, from+(to-from)*min(1, max(0, float64(at)/float64(length))))
 				progress(shown)
@@ -188,7 +130,7 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 	if enc.limit == 0 {
 		var chip []string
 		if enc.speed == onChip {
-			chip = v.hardware(ctx, ffmpeg, hdr)
+			chip = v.hardware(ctx, program, hdr)
 		}
 		// A chip may still refuse a video, such as a very large one.
 		if chip == nil || run(filter, 0, 1, tmp.Name(), append(chip, usual...)...) != nil {
@@ -203,7 +145,7 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 	}
 
 	if v.duration == 0 {
-		if v.duration, err = runFFmpeg(ctx, ffmpeg, nil, func(time.Duration) {}, "-i", v.path, "-map", "0:V:0", "-c", "copy", "-f", "null", "-"); err != nil {
+		if v.duration, err = runFFmpeg(ctx, program, nil, func(time.Duration) {}, "-i", v.path, "-map", "0:V:0", "-c", "copy", "-f", "null", "-"); err != nil {
 			return "", err
 		}
 		length = enc.part.length(v.duration)
@@ -279,8 +221,8 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 // runFFmpeg runs ffmpeg with input, and returns the time it wrote up to, which
 // it reports on the way. Writing no picture at all is an error, though not to
 // ffmpeg: a part of a video may lie where only its sound goes on.
-func runFFmpeg(ctx context.Context, ffmpeg string, input []byte, progress func(time.Duration), args ...string) (time.Duration, error) {
-	cmd := command(ctx, ffmpeg, append([]string{"-hide_banner", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1"}, args...)...)
+func runFFmpeg(ctx context.Context, program string, input []byte, progress func(time.Duration), args ...string) (time.Duration, error) {
+	cmd := command(ctx, program, append([]string{"-hide_banner", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1"}, args...)...)
 	var log bytes.Buffer
 	cmd.Stdin, cmd.Stderr = bytes.NewReader(input), &log
 	stdout, err := cmd.StdoutPipe()

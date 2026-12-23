@@ -79,7 +79,7 @@ func (a *app) setLook(l look) {
 	}
 	a.shadow.Set(l.Shadow)
 	a.outline.Set(l.Outline)
-	a.position.Set(position{min(1, max(0, l.X)), min(1, max(0, l.Y)), l.Inset})
+	a.position.Set(position{x: min(1, max(0, l.X)), y: min(1, max(0, l.Y)), inset: l.Inset})
 	a.size.Set(min(100, max(minSize, l.Size)))
 	a.opacity.Set(min(100, max(minOpacity, l.Opacity)))
 	a.repeat.Set(l.Repeat)

@@ -37,6 +37,23 @@ const (
 	outlineWidth = 0.05 // of the font size
 )
 
+// imageWatermark reads an SVG, PNG, JPG or BMP.
+func imageWatermark(data []byte) (*watermark, error) {
+	mark, err := pictureWatermark(data)
+	if errors.Is(err, image.ErrFormat) {
+		return svgWatermark(data)
+	}
+	return mark, err
+}
+
+// unsupported lists what of an SVG file is not drawn.
+func (wm *watermark) unsupported() []string {
+	if wm.svg == nil {
+		return nil
+	}
+	return wm.svg.Unsupported()
+}
+
 func svgWatermark(data []byte) (*watermark, error) {
 	svg, err := ui.ParseSVG(data)
 	if err != nil {

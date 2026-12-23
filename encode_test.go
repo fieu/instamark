@@ -111,7 +111,7 @@ func TestExportLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		v.duration = 3 * time.Hour
-		_, err = v.export(t.Context(), ffmpeg, "", v.frame, image.Point{}, newEncoding("10", defaultSpeed), func(float64) {})
+		_, err = v.export(t.Context(), ffmpeg, "", v.frame, image.Point{}, encoding{limit: 10_000_000, speed: defaultSpeed}, func(float64) {})
 		if err == nil || !strings.Contains(err.Error(), "too long to fit in 10 MB") {
 			t.Errorf("error %v", err)
 		}

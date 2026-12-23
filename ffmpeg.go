@@ -183,7 +183,7 @@ var (
 
 // openVideo reads a frame of the video, a second in, past a fade from black,
 // or the first of a shorter one.
-func openVideo(ctx context.Context, ffmpeg, path string) (*video, error) {
+func openVideo(ctx context.Context, program, path string) (*video, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("“%s” cannot be found.", filepath.Base(path))
 	}
@@ -192,7 +192,7 @@ func openVideo(ctx context.Context, ffmpeg, path string) (*video, error) {
 	for _, at = range []float64{1, 0} {
 		out.Reset()
 		log.Reset()
-		cmd := command(ctx, ffmpeg, "-hide_banner", "-nostdin", "-ss", fmt.Sprint(at), "-i", path,
+		cmd := command(ctx, program, "-hide_banner", "-nostdin", "-ss", fmt.Sprint(at), "-i", path,
 			"-map", "0:V:0", "-frames:v", "1", "-vf", normalize, "-f", "image2pipe", "-c:v", "png", "-")
 		cmd.Stdout, cmd.Stderr = &out, &log
 		if err := cmd.Run(); err == nil && out.Len() > 0 {
@@ -222,7 +222,7 @@ func openVideo(ctx context.Context, ffmpeg, path string) (*video, error) {
 	v.frame = image.NewRGBA(image.Rect(0, 0, max(1, int(float64(v.size.X)*k)), max(1, int(float64(v.size.Y)*k))))
 	if m := transferTag.FindStringSubmatch(log.String()); m != nil {
 		v.transfer, v.matrix = m[1], "bt2020"
-		if v.frame, err = v.frameAt(ctx, ffmpeg, at); err != nil {
+		if v.frame, err = v.frameAt(ctx, program, at); err != nil {
 			return nil, err
 		}
 		return v, nil
@@ -238,6 +238,11 @@ func lastLine(log string, err error) string {
 	}
 	return err.Error()
 }
+
+var exportName = regexp.MustCompile(`-instamark(-\d+)?\.mp4$`)
+
+// isExport tells whether a file has a name that publish gives.
+func isExport(name string) bool { return exportName.MatchString(name) }
 
 // publish renames tmp to the first free name in dir after original. It claims
 // the name by creating the file, so it never replaces one that exists.

@@ -32,7 +32,7 @@ func TestPlace(t *testing.T) {
 		x, y := []int{40, 450, 860}[i%3], []int{40, 450, 860}[i/3]
 		want[i] = image.Rect(x, y, x+100, y+100)
 		if got := (placement{preset(i), 10, 100, false, 0}).place(image.Pt(1000, 1000), 7, 7); got != want[i] {
-			t.Errorf("%s: %v, want %v", positions[i], got, want[i])
+			t.Errorf("place %d: %v, want %v", i, got, want[i])
 		}
 	}
 }
@@ -65,7 +65,7 @@ func BenchmarkRepeat(b *testing.B) {
 	wm := textWatermark("© Sample Studio", fonts[0], s.Hex("#ffffff"), false, false)
 	full := image.Pt(3840, 2160)
 	for name, k := range map[string]float64{"preview": 0.3125, "export": 1} {
-		for _, size := range []float64{minSize, 25, 100} {
+		for _, size := range []float64{5, 25, 100} {
 			b.Run(fmt.Sprint(name, size), func(b *testing.B) {
 				for b.Loop() {
 					wm.drawn = nil
@@ -90,7 +90,7 @@ func TestRepeat(t *testing.T) {
 	}{{image.Pt(1920, 1080), 20}, {image.Pt(1080, 1920), 20}, {image.Pt(642, 358), 20}, {image.Pt(642, 358), 0}, {image.Pt(642, 358), -55}, {image.Pt(642, 358), 90}} {
 		frame := at.frame
 		for name, wm := range map[string]*watermark{"text": text, "square": svg} {
-			for _, size := range []float64{minSize, 25, 100} {
+			for _, size := range []float64{5, 25, 100} {
 				p := placement{preset(0), size, 50, true, at.angle}
 				img, at := wm.over(frame, 1, p)
 				if at != (image.Point{}) || img.Rect.Size() != frame {
@@ -371,7 +371,7 @@ func TestTurnedPreviewWhole(t *testing.T) {
 			area += int(img.Pix[i])
 		}
 		if area /= 255; area < 84 || area > 86 {
-			t.Errorf("%s: %d of 85 pixels in a picture of %v", positions[pos], area, img.Rect.Size())
+			t.Errorf("place %d: %d of 85 pixels in a picture of %v", pos, area, img.Rect.Size())
 		}
 	}
 }

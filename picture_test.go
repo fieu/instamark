@@ -137,10 +137,10 @@ func TestPictureSizes(t *testing.T) {
 	binary.BigEndian.PutUint32(bomb[16:], 1<<20)
 	binary.BigEndian.PutUint32(bomb[20:], 1<<20)
 	binary.BigEndian.PutUint32(bomb[29:], crc32.ChecksumIEEE(bomb[12:29]))
-	if _, err := newLogo("a.png", bomb); err != errPictureTooLarge {
+	if _, err := imageWatermark(bomb); err != errPictureTooLarge {
 		t.Errorf("huge picture: %v", err)
 	}
-	if _, err := newLogo("a.png", bomb[:40]); err == nil {
+	if _, err := imageWatermark(bomb[:40]); err == nil {
 		t.Error("a cut file is a logo")
 	}
 }
@@ -176,7 +176,7 @@ func TestPictureSettings(t *testing.T) {
 	if err := b.loadSettings(path); err != nil {
 		t.Fatal(err)
 	}
-	if l := b.logo.Peek(); b.kind.Peek() != imageMark || l == nil || l.name != "logo.png" || l.mark.picture == nil || !bytes.Equal(l.data, data) {
+	if l := b.logo.Peek(); b.kind.Peek() != imageMark || l == nil || l.name != "logo.png" || l.mark.w != 20 || l.mark.h != 10 || !bytes.Equal(l.data, data) {
 		t.Errorf("restored %+v", l)
 	}
 }

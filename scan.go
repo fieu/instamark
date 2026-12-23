@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -25,9 +24,6 @@ func isFolder(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }
-
-// ownExport matches the names that publish gives.
-var ownExport = regexp.MustCompile(`-instamark(-\d+)?\.mp4$`)
 
 // videosIn lists the videos in a folder and those inside it, in name order. It
 // leaves out hidden files, earlier exports, and what links lead to. The error
@@ -48,7 +44,7 @@ func videosIn(ctx context.Context, dir string) (videos []string, err error) {
 		if e.IsDir() {
 			inside, insideErr := videosIn(ctx, path)
 			videos, err = append(videos, inside...), errors.Join(err, insideErr)
-		} else if e.Type().IsRegular() && ofType(path, videoTypes) && !ownExport.MatchString(e.Name()) {
+		} else if e.Type().IsRegular() && ofType(path, videoTypes) && !isExport(e.Name()) {
 			videos = append(videos, path)
 		}
 	}
