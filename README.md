@@ -1,85 +1,192 @@
+<div align="center">
+
+<img src="resources/icon.png" alt="" width="112">
+
 # Instamark
 
-Drop in one or more videos, type a text or pick an image (SVG, PNG, JPG or BMP),
-and get watermarked copies next to the originals or in a folder you choose. A
-native app for macOS and Windows in Go, made with [MyGo](https://mygo.run/docs).
+Add a text or image watermark to your videos, one or many at a time.<br>
+A native app for macOS and Windows.
 
-Dropping a folder adds every video in it and its subfolders, except hidden files
-and earlier exports (`*-instamark.mp4`).
+**[Download the latest release](https://github.com/fieu/instamark/releases/latest)**
 
-```sh
-go tool mygo dev      # run, rebuilding on changes
-go test ./...
-go tool mygo build -platform darwin/universal,windows/amd64    # package in build/
-```
+<img src="docs/screenshot.png" alt="The Instamark window: a video with the watermark @yourname at the bottom right, and the controls for its style, placement and export" width="800">
 
-The Windows installer needs NSIS: `brew install makensis`. If `makensis`
-fails with `std::bad_alloc`, set a locale first: `export LANG=en_US.UTF-8`.
+</div>
 
-Pushing a tag such as `v1.2.0` runs the tests, builds both apps with that
-version, and publishes them as a GitHub release
-(`.github/workflows/release.yml`). It runs on Linux, which cannot make disk
-images, so the Mac app comes as a `.zip`. Windows gets
-the installer and the app's `.exe` by itself. Pushes to
-`master` and pull requests run the same tests and builds without publishing.
+## Features
 
-The watermark and its settings are saved as they change, in `settings.json` in
-the app's data directory, and restored on the next launch. Watermarks saved under
-a name are in `watermarks.json` beside it.
+- **Text or image:** type a text in one of 14 fonts and any color, or use an SVG,
+  PNG, JPG or BMP.
+- **Style:** a shadow or an outline makes text stand out. A watermark can also
+  repeat across the whole video.
+- **Placement:** pick one of nine places or drag the watermark on the video, and
+  set its size, opacity and angle.
+- **Saved watermarks:** keep the ones you use often under a name.
+- **Many videos at once:** drop in videos, or folders of them.
+- **Trimming:** choose where each video starts and ends.
+- **HDR:** HLG and PQ videos stay HDR.
+- **File size limit:** make files small enough for the site or app you share
+  them on.
 
-⌘O adds videos, ⌘Return exports, ⌘Z brings back what was last removed or deleted,
-and the arrow keys nudge the watermark once the preview is clicked, ten times as
-far with Shift. On Windows it is Ctrl instead of ⌘.
+Your originals are never changed: Instamark saves copies.
 
-A video can be trimmed: move along its timeline and set the start and the end
-there, with the buttons or the I and O keys. The arrow keys move along it by up
-to a second, ten times as far with Shift. Each video in the list has its own
-trim, which lasts until the app closes (`trim.go`).
+## Install
 
-Exports are H.264 and AAC in an `.mp4`, named `<video>-instamark.mp4`. HDR videos
-(HLG and PQ) stay HDR, as 10-bit HEVC. With a file size limit, or an ffmpeg
-without `libx265`, they become ordinary H.264 ones (`hdr.go`). Dolby Vision's
-extra data is not kept.
+Get the file for your system from the
+[latest release](https://github.com/fieu/instamark/releases/latest):
 
-The Fast speed encodes with the video chip: VideoToolbox on a Mac; NVENC,
-Quick Sync or AMF on Windows. Where none works, the processor does it
-(`codec.go`).
+| System | File | |
+| --- | --- | --- |
+| macOS 13 or later, Apple silicon or Intel | `instamark-…-mac.zip` | Unzip it and move Instamark to Applications |
+| Windows 10 or later | `instamark-setup-…-amd64.exe` | Installs the app for your account |
+| Windows 10 or later | `instamark-…-amd64.exe` | The app by itself, to run without installing |
 
-The file size limit is one of the menu's, or any whole number from 8 to 250 MB.
-With a file size limit, a video is encoded in two passes at the bitrate that
-fills it. The picture, and frame rates above 30, are reduced as far as that
-bitrate needs to look sharp (`fitIn` in `encode.go`). The file's size is
-checked before it is saved.
+### The first launch
 
-## Fonts
+The apps are not signed with a paid developer certificate, so your system may
+warn you the first time you open one.
 
-The fonts in `fonts/` are from [Google Fonts](https://github.com/google/fonts)
-and built into the app. Their licenses, the SIL Open Font License or Apache
-2.0, are in `fonts/licenses` and ship with it. To add one, put its file and
-license there and add it to the list in `fonts.go`.
+- **macOS** says that it cannot check the app. Close the message, open System
+  Settings → Privacy & Security, and click **Open Anyway** next to Instamark. On
+  macOS 13 and 14 you can also Control-click the app and choose **Open**.
+- **Windows** may show "Windows protected your PC". Click **More info**, then
+  **Run anyway**.
 
-## Sounds
+## Use
 
-The sounds in `sounds/` are the Studio set's success, warning and error from
-[UI SFX](https://uisfx.com), in the public domain (CC0), converted to WAV.
+1. Drop videos or folders on the window, or choose videos with the button.
+2. Type a text, or choose an image. You can also drop an image on the window.
+3. Pick a place for the watermark, or drag it on the video.
+4. Click **Add Watermark**.
 
-The heart in `icons/` is from [Tabler Icons](https://github.com/tabler/tabler-icons),
-under the MIT license, which ships with the fonts'.
+The copies are saved next to the originals as `<video>-instamark.mp4`, or in a
+folder you choose under **Export**.
+
+A folder adds every video in it and its subfolders, except hidden files and
+earlier exports (`*-instamark.mp4`).
+
+To trim a video, move along its timeline and click **Set Start** or **Set End**.
+Each video in the list has its own trim, which lasts until the app closes.
+
+### Keyboard shortcuts
+
+| | macOS | Windows |
+| --- | --- | --- |
+| Add videos | <kbd>⌘</kbd> <kbd>O</kbd> | <kbd>Ctrl</kbd> <kbd>O</kbd> |
+| Export | <kbd>⌘</kbd> <kbd>Return</kbd> | <kbd>Ctrl</kbd> <kbd>Enter</kbd> |
+| Bring back what was last removed or deleted | <kbd>⌘</kbd> <kbd>Z</kbd> | <kbd>Ctrl</kbd> <kbd>Z</kbd> |
+| Set the start or the end of the video | <kbd>I</kbd> or <kbd>O</kbd> | <kbd>I</kbd> or <kbd>O</kbd> |
+| Move the watermark, after a click on the preview | Arrow keys | Arrow keys |
+| Move along the timeline, after a click on it | Arrow keys | Arrow keys |
+| Move ten times as far | <kbd>Shift</kbd> + arrow keys | <kbd>Shift</kbd> + arrow keys |
+
+### Settings
+
+The watermark and the settings are saved as you change them, and are back at the
+next launch. They are in `settings.json`, and saved watermarks in
+`watermarks.json`, in this folder:
+
+- macOS: `~/Library/Application Support/Instamark`
+- Windows: `%APPDATA%\Instamark`
+
+## Exports
+
+Exports are `.mp4` files with H.264 video and AAC sound.
+
+**HDR** videos (HLG and PQ) become 10-bit HEVC and stay HDR. With a file size
+limit, or an ffmpeg without `libx265`, they become ordinary H.264 ones. Dolby
+Vision's extra data is not kept.
+
+**Speed** is one of three:
+
+- **Fast** uses the video chip: VideoToolbox on a Mac; NVENC, Quick Sync or AMF on
+  Windows. Where none works, the processor does it. Files are larger.
+- **Balanced** is the default.
+- **Best quality** takes the longest.
+
+**File size** is the original quality, under 10, 20 or 50 MB, or any whole number
+from 8 to 250 MB. To fit a limit, Instamark reduces the picture, and frame rates
+above 30, only as far as it must for the video to look sharp. The processor does
+this at every speed, and the file's size is checked before it is saved.
 
 ## ffmpeg
 
-Instamark uses the ffmpeg installed on the machine if it has `libx264`.
-Otherwise it downloads a static build of ffmpeg 9.1 from
-[Martin Riedl](https://ffmpeg.martin-riedl.de) for macOS or
-[Gyan Doshi](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) for Windows,
-checks its SHA-256 and keeps it in the app's cache. Those builds are licensed
-under the GPL. To test the download and an export with it:
+Instamark uses the [ffmpeg](https://ffmpeg.org) installed on your computer if it
+has `libx264`. Otherwise it downloads ffmpeg 9.1 when you first open a video,
+checks its SHA-256, and keeps it in the app's cache. The builds are from
+[Martin Riedl](https://ffmpeg.martin-riedl.de) for macOS and
+[Gyan Doshi](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) for Windows.
+
+## Development
+
+Instamark is written in Go with [MyGo](https://mygo.run/docs). You need
+[Go](https://go.dev/dl/) 1.27.4 or later, and ffmpeg for the tests that export
+videos, which are skipped without it.
+
+```sh
+git clone https://github.com/fieu/instamark.git
+cd instamark
+go tool mygo dev      # run, rebuilding on changes
+go test ./...
+```
+
+### Package
+
+```sh
+go tool mygo build -platform darwin/universal,windows/amd64
+```
+
+This puts the apps in `build/`. The Windows installer is made with NSIS. On a Mac,
+install it with `brew install makensis`. If `makensis` fails with
+`std::bad_alloc`, set a locale first: `export LANG=en_US.UTF-8`.
+
+On Windows, add `-skip-installer`: the installer can only be made on macOS or
+Linux for now.
+
+### Release
+
+Pushing a tag such as `v1.2.0` runs the tests, builds both apps with that
+version, and publishes them as a GitHub release
+([`release.yml`](.github/workflows/release.yml)). It runs on Linux, which cannot
+make disk images, so the Mac app comes as a `.zip`. Pushes to `master` and pull
+requests run the same tests and builds without publishing.
+
+### Test the ffmpeg download
+
+This downloads ffmpeg and exports a video with it:
 
 ```sh
 INSTAMARK_DOWNLOAD=1 go test -run RealDownload .
 ```
 
+In PowerShell:
+
+```powershell
+$env:INSTAMARK_DOWNLOAD = 1; go test -run RealDownload .
+```
+
+### Where things are
+
+| | |
+| --- | --- |
+| `encode.go` | Exports, and fitting a file size limit (`fitIn`) |
+| `codec.go` | Encoding with the video chip or the processor |
+| `hdr.go` | HDR |
+| `trim.go` | Trimming |
+| `fonts.go` | The fonts. To add one, put its file in `fonts/` and its license in `fonts/licenses/`, and add it to the list here |
+
+## Credits
+
+- **Fonts:** from [Google Fonts](https://github.com/google/fonts), under the SIL
+  Open Font License or Apache 2.0. Their licenses are in
+  [`fonts/licenses`](fonts/licenses) and ship with the app.
+- **Sounds:** success, warning and error of the Studio set from
+  [UI SFX](https://uisfx.com), in the public domain (CC0), converted to WAV.
+- **Heart icon:** from [Tabler Icons](https://github.com/tabler/tabler-icons),
+  under the MIT license, which ships with the fonts'.
+- **ffmpeg:** the builds that Instamark downloads are licensed under the GPL.
+
 ## License
 
 Instamark is under the [MIT license](LICENSE). The fonts, sounds, heart icon and
-ffmpeg have their own, as described above.
+ffmpeg have their own, as listed above.
