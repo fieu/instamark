@@ -13,6 +13,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
+
+	"instamark/internal/video"
 )
 
 type itemState int
@@ -29,11 +31,11 @@ const (
 type item struct {
 	path     string
 	state    *ui.Signal[itemState]
-	details  *ui.Signal[*details] // nil until they are read
-	progress *ui.Signal[float64]  // of its export, negative when unknown
-	problem  *ui.Signal[string]   // why it failed or is unreadable
-	trim     *ui.Signal[trim]     // the part of it to keep
-	out      string               // the file it was exported to
+	details  *ui.Signal[*details]   // nil until they are read
+	progress *ui.Signal[float64]    // of its export, negative when unknown
+	problem  *ui.Signal[string]     // why it failed or is unreadable
+	trim     *ui.Signal[video.Trim] // the part of it to keep
+	out      string                 // the file it was exported to
 }
 
 // details are what the list shows of a video.
@@ -52,22 +54,22 @@ func newItem(path string) *item {
 		details:  ui.NewSignal[*details](nil),
 		progress: ui.NewSignal(-1.0),
 		problem:  ui.NewSignal(""),
-		trim:     ui.NewSignal(trim{}),
+		trim:     ui.NewSignal(video.Trim{}),
 	}
 }
 
 func (it *item) name() string { return filepath.Base(it.path) }
 
 // describe keeps the details of v, the item's video.
-func (it *item) describe(v *video) {
+func (it *item) describe(v *video.Video) {
 	if it.details.Peek() != nil {
 		return
 	}
-	size := v.frame.Rect.Size()
+	size := v.Frame.Rect.Size()
 	k := min(1, maxThumb/float64(max(size.X, size.Y)))
 	thumb := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(size.X)*k)), max(1, int(float64(size.Y)*k))))
-	xdraw.ApproxBiLinear.Scale(thumb, thumb.Rect, v.frame, v.frame.Rect, xdraw.Src, nil)
-	it.details.Set(&details{thumb, v.size, v.duration})
+	xdraw.ApproxBiLinear.Scale(thumb, thumb.Rect, v.Frame, v.Frame.Rect, xdraw.Src, nil)
+	it.details.Set(&details{thumb, v.Size, v.Duration})
 }
 
 // add adds videos to the list, or starts another list once one is finished,
@@ -135,7 +137,7 @@ func (a *app) show(it *item) {
 	known := a.ffmpeg
 	type opened struct {
 		ffmpeg string
-		video  *video
+		video  *video.Video
 	}
 	a.start(func(ctx context.Context) (o opened, err error) {
 		o.ffmpeg = known
@@ -148,7 +150,7 @@ func (a *app) show(it *item) {
 				return o, err
 			}
 		}
-		o.video, err = openVideo(ctx, o.ffmpeg, it.path)
+		o.video, err = video.Open(ctx, o.ffmpeg, it.path)
 		return o, err
 	}, func(o opened, err error) {
 		a.ffmpeg = o.ffmpeg
@@ -207,7 +209,7 @@ func (a *app) inspect() {
 	it, ffmpeg := items[i], a.ffmpeg
 	a.inspecting = true
 	a.jobs.Go(func() {
-		v, err := openVideo(a.life, ffmpeg, it.path)
+		v, err := video.Open(a.life, ffmpeg, it.path)
 		a.ctx.Post(func() {
 			a.inspecting = false
 			if a.life.Err() != nil {
@@ -240,7 +242,7 @@ func newRun(queue []*item) *run {
 	for _, it := range queue {
 		length := 0.0
 		if d := it.details.Peek(); d != nil && d.duration > 0 {
-			length = it.trim.Peek().length(d.duration).Seconds()
+			length = it.trim.Peek().Length(d.duration).Seconds()
 			known++
 		}
 		r.lengths = append(r.lengths, length)
@@ -331,12 +333,12 @@ func (a *app) exportNext(r *run, i int) {
 	it.state.Set(working)
 
 	ffmpeg, dir, shown := a.ffmpeg, a.folder.Peek(), a.video.Peek()
-	a.start(func(ctx context.Context) (*video, error) {
-		if shown.path == it.path {
+	a.start(func(ctx context.Context) (*video.Video, error) {
+		if shown.Path == it.path {
 			return shown, nil
 		}
-		return openVideo(ctx, ffmpeg, it.path)
-	}, func(v *video, err error) {
+		return video.Open(ctx, ffmpeg, it.path)
+	}, func(v *video.Video, err error) {
 		if err != nil {
 			it.problem.Set(err.Error())
 			if it.details.Peek() != nil { // it did open before
@@ -349,10 +351,10 @@ func (a *app) exportNext(r *run, i int) {
 		}
 		it.describe(v)
 		enc := newEncoding(a.limit.Peek(), a.speed.Peek())
-		enc.part = it.trim.Peek()
-		img, at := a.mark.Peek().Over(v.size, 1, a.peekPlacement())
+		enc.Part = it.trim.Peek()
+		img, at := a.mark.Peek().Over(v.Size, 1, a.peekPlacement())
 		a.start(func(ctx context.Context) (string, error) {
-			return v.export(ctx, ffmpeg, dir, img, at, enc, a.onMain(ctx, progress))
+			return v.Export(ctx, ffmpeg, dir, img, at, enc, a.onMain(ctx, progress))
 		}, func(path string, err error) {
 			if err != nil {
 				it.problem.Set(err.Error())

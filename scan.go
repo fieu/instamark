@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"instamark/internal/video"
 )
 
 // videoTypes are the extensions of the files taken as videos from a dialog or
@@ -44,7 +46,7 @@ func videosIn(ctx context.Context, dir string) (videos []string, err error) {
 		if e.IsDir() {
 			inside, insideErr := videosIn(ctx, path)
 			videos, err = append(videos, inside...), errors.Join(err, insideErr)
-		} else if e.Type().IsRegular() && ofType(path, videoTypes) && !isExport(e.Name()) {
+		} else if e.Type().IsRegular() && ofType(path, videoTypes) && !video.IsExport(e.Name()) {
 			videos = append(videos, path)
 		}
 	}

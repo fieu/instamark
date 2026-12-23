@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/video"
 )
 
 func TestCheckForUpdates(t *testing.T) {
@@ -31,7 +33,7 @@ func TestQuitDuringExport(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			a := newApp()
 			a.phase.Set(test.phase)
-			a.video.Set(&video{})
+			a.video.Set(&video.Video{})
 			asked := false
 			a.askToStop = func() bool { asked = true; return test.stop }
 			if quits := a.mayQuit(); quits != test.quits || asked != test.asks {
@@ -47,7 +49,7 @@ func TestQuitDuringExport(t *testing.T) {
 func TestQuitWhileAsked(t *testing.T) {
 	a := newApp()
 	a.phase.Set(exporting)
-	a.video.Set(&video{})
+	a.video.Set(&video.Video{})
 	asked := 0
 	a.askToStop = func() bool {
 		asked++

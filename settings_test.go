@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"instamark/internal/mediatest"
+	"instamark/internal/video"
 	"instamark/internal/watermark"
 )
 
@@ -103,7 +104,7 @@ func TestSettingsDamaged(t *testing.T) {
 
 func TestSettingsOldSpeeds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	for old, want := range map[string]string{"superfast": onChip, "veryfast": onChip, "medium": "medium", "slow": "slow", "hardware": onChip} {
+	for old, want := range map[string]string{"superfast": video.OnChip, "veryfast": video.OnChip, "medium": "medium", "slow": "slow", "hardware": video.OnChip} {
 		os.WriteFile(path, []byte(`{"speed": "`+old+`"}`), 0o600)
 		a := newApp()
 		if err := a.loadSettings(path); err != nil || a.speed.Peek() != want {

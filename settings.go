@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"instamark/internal/video"
 	"instamark/internal/watermark"
 )
 
@@ -73,9 +74,9 @@ func (a *app) loadSettings(path string) error {
 		a.typedLimit.Set(*st.Unfinished)
 	}
 	if st.Speed == "superfast" || st.Speed == "veryfast" { // there were more once
-		st.Speed = onChip
+		st.Speed = video.OnChip
 	}
-	a.speed.Set(valid(speeds, st.Speed, defaultSpeed))
+	a.speed.Set(valid(speeds, st.Speed, video.DefaultSpeed))
 	a.folder.Set(st.Folder)
 	a.lastFolder.Set(st.LastFolder)
 	a.lastLook.Set(st.LastLook)

@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"instamark/internal/mediatest"
+	"instamark/internal/video"
 )
 
 // heard is what the app of batch played and notified.
@@ -122,16 +123,16 @@ func TestBatch(t *testing.T) {
 	checkBars(t)
 	// Each has the watermark for its own size.
 	for _, name := range []string{"a-instamark.mp4", "c-instamark.mp4"} {
-		v, err := openVideo(t.Context(), a.ffmpeg, filepath.Join(dir, name))
+		v, err := video.Open(t.Context(), a.ffmpeg, filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		original, _ := openVideo(t.Context(), a.ffmpeg, filepath.Join(dir, name[:1]+".mp4"))
+		original, _ := video.Open(t.Context(), a.ffmpeg, filepath.Join(dir, name[:1]+".mp4"))
 		in, out := 0, 0
-		mark := a.rectIn(v.size)
-		for y := range v.size.Y {
-			for x := range v.size.X {
-				if !mediatest.Near(v.frame.At(x, y), original.frame.At(x, y), 40) {
+		mark := a.rectIn(v.Size)
+		for y := range v.Size.Y {
+			for x := range v.Size.X {
+				if !mediatest.Near(v.Frame.At(x, y), original.Frame.At(x, y), 40) {
 					if x >= mark.Min.X-2 && x < mark.Max.X+2 && y >= mark.Min.Y-2 && y < mark.Max.Y+2 {
 						in++
 					} else {
@@ -171,7 +172,7 @@ func TestBatch(t *testing.T) {
 func TestBatchList(t *testing.T) {
 	size := "320x180"
 	a, tt, dir := batch(t, map[string]string{"a.mp4": size, "b.mp4": size, "c.mp4": size}, "a.mp4", "b.mp4", "c.mp4")
-	shown := func() string { return filepath.Base(a.video.Peek().path) }
+	shown := func() string { return filepath.Base(a.video.Peek().Path) }
 	wait := func(name string) {
 		t.Helper()
 		for range 3000 {
@@ -343,7 +344,7 @@ func TestRun(t *testing.T) {
 	if r := newRun(queue); !slices.Equal(r.lengths, []float64{10, 20, 30}) || r.total != 60 {
 		t.Errorf("counts %v of %v", r.lengths, r.total)
 	}
-	queue[2].trim.Set(trim{5 * time.Second, 11 * time.Second})
+	queue[2].trim.Set(video.Trim{Start: 5 * time.Second, End: 11 * time.Second})
 	if r := newRun(queue); !slices.Equal(r.lengths, []float64{10, 8, 6}) || r.total != 24 {
 		t.Errorf("counts %v of %v with one trimmed", r.lengths, r.total)
 	}

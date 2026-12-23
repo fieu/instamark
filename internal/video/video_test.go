@@ -1,4 +1,4 @@
-package main
+package video
 
 import (
 	"bytes"
@@ -43,19 +43,19 @@ func TestExport(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			path := mediatest.Clip(t, ffmpeg, tt.file, tt.args...)
-			v, err := openVideo(ctx, ffmpeg, path)
+			v, err := Open(ctx, ffmpeg, path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if v.size != tt.size || v.duration == 0 {
-				t.Fatalf("size %v, duration %v", v.size, v.duration)
+			if v.Size != tt.size || v.Duration == 0 {
+				t.Fatalf("size %v, duration %v", v.Size, v.Duration)
 			}
 			orange := color.RGBA{240, 120, 20, 255}
 			mark := image.NewRGBA(image.Rect(0, 0, 100, 60))
 			draw.Draw(mark, mark.Bounds(), image.NewUniform(orange), image.Point{}, draw.Src)
 			at := image.Pt(200, 100)
 			last := -1.0
-			out, err := v.export(ctx, ffmpeg, "", mark, at, encoding{speed: defaultSpeed}, func(p float64) { last = p })
+			out, err := v.Export(ctx, ffmpeg, "", mark, at, Encoding{Speed: DefaultSpeed}, func(p float64) { last = p })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,27 +65,27 @@ func TestExport(t *testing.T) {
 			if last < 0.5 { // the last frame's start, well short of the end in a short clip
 				t.Errorf("progress ended at %v", last)
 			}
-			got, err := openVideo(ctx, ffmpeg, out)
+			got, err := Open(ctx, ffmpeg, out)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if d := got.duration - v.duration; d.Abs() > 100*time.Millisecond || got.size != v.size {
-				t.Errorf("exported %v %v, from %v %v", got.size, got.duration, v.size, v.duration)
+			if d := got.Duration - v.Duration; d.Abs() > 100*time.Millisecond || got.Size != v.Size {
+				t.Errorf("exported %v %v, from %v %v", got.Size, got.Duration, v.Size, v.Duration)
 			}
 			frame := mediatest.FullFrame(t, ffmpeg, out)
 			if c := frame.At(250, 130); !mediatest.Near(c, orange, 6) {
 				t.Errorf("the watermark is %v, want %v", c, orange)
 			}
 			for _, p := range []image.Point{{194, 130}, {306, 130}, {250, 94}, {250, 166}, {tt.size.X - 1, tt.size.Y - 1}} {
-				if c := frame.At(p.X, p.Y); !mediatest.Near(c, v.frame.At(0, 0), 6) {
-					t.Errorf("%v outside the watermark is %v, want %v", p, c, v.frame.At(0, 0))
+				if c := frame.At(p.X, p.Y); !mediatest.Near(c, v.Frame.At(0, 0), 6) {
+					t.Errorf("%v outside the watermark is %v, want %v", p, c, v.Frame.At(0, 0))
 				}
 			}
 			info, _ := exec.Command(ffmpeg, "-hide_banner", "-i", out).CombinedOutput()
 			if has := bytes.Contains(info, []byte("Audio: aac")); has != tt.audio {
 				t.Errorf("audio %v, want %v", has, tt.audio)
 			}
-			if again, err := v.export(ctx, ffmpeg, "", mark, at, encoding{speed: defaultSpeed}, func(float64) {}); err != nil || filepath.Base(again) != "a-instamark-2.mp4" {
+			if again, err := v.Export(ctx, ffmpeg, "", mark, at, Encoding{Speed: DefaultSpeed}, func(float64) {}); err != nil || filepath.Base(again) != "a-instamark-2.mp4" {
 				t.Errorf("a second export saved %s, %v", again, err)
 			}
 			if n := mediatest.Files(t, filepath.Dir(path)); len(n) != 3 {
@@ -98,13 +98,13 @@ func TestExport(t *testing.T) {
 func TestExportCanceled(t *testing.T) {
 	ffmpeg := mediatest.FFmpeg(t)
 	path := mediatest.Clip(t, ffmpeg, "a.mp4", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:d=20", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
-	v, err := openVideo(t.Context(), ffmpeg, path)
+	v, err := Open(t.Context(), ffmpeg, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, enc := range []encoding{{speed: defaultSpeed}, {limit: 1_000_000, speed: defaultSpeed}} {
+	for _, enc := range []Encoding{{Speed: DefaultSpeed}, {Limit: 1_000_000, Speed: DefaultSpeed}} {
 		ctx, cancel := context.WithCancel(t.Context())
-		_, err = v.export(ctx, ffmpeg, "", image.NewRGBA(image.Rect(0, 0, 10, 10)), image.Point{}, enc, func(p float64) {
+		_, err = v.Export(ctx, ffmpeg, "", image.NewRGBA(image.Rect(0, 0, 10, 10)), image.Point{}, enc, func(p float64) {
 			if p >= 0 {
 				cancel()
 			}
@@ -122,11 +122,11 @@ func TestOpenNotVideo(t *testing.T) {
 	ffmpeg := mediatest.FFmpeg(t)
 	path := filepath.Join(t.TempDir(), "notes.txt")
 	os.WriteFile(path, []byte("hello"), 0o600)
-	if _, err := openVideo(t.Context(), ffmpeg, path); err == nil || !strings.Contains(err.Error(), "notes.txt") {
+	if _, err := Open(t.Context(), ffmpeg, path); err == nil || !strings.Contains(err.Error(), "notes.txt") {
 		t.Errorf("error %v", err)
 	}
 	audio := mediatest.Clip(t, ffmpeg, "a.m4a", "-f", "lavfi", "-i", "sine=d=2")
-	if _, err := openVideo(t.Context(), ffmpeg, audio); err == nil {
+	if _, err := Open(t.Context(), ffmpeg, audio); err == nil {
 		t.Error("a sound opens as a video")
 	}
 }
@@ -150,4 +150,27 @@ func TestRealDownload(t *testing.T) {
 	t.Run("Export", TestExport)
 	t.Run("ExportLimit", TestExportLimit)
 	t.Run("FrameAt", TestFrameAt)
+}
+
+func TestFrameAt(t *testing.T) {
+	ffmpeg := mediatest.FFmpeg(t)
+	flat := mediatest.RedThenBlue(t, ffmpeg, "flat.mp4")
+	for name, path := range map[string]string{
+		"plain":       flat,
+		"upright":     mediatest.Clip(t, ffmpeg, "a.mp4", "-display_rotation", "90", "-i", flat, "-c", "copy"),
+		"longer song": mediatest.RedThenBlue(t, ffmpeg, "b.mp4", "-f", "lavfi", "-i", "sine=d=4.7"),
+	} {
+		v, err := Open(t.Context(), ffmpeg, path)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		for at, want := range map[float64]color.Color{0: mediatest.Red, v.At: v.Frame.At(9, 9), 1.9: mediatest.Red, 2.1: mediatest.Blue, v.Duration.Seconds(): mediatest.Blue} {
+			frame, err := v.FrameAt(t.Context(), ffmpeg, at)
+			if err != nil {
+				t.Errorf("%s at %v: %v", name, at, err)
+			} else if frame.Rect != v.Frame.Rect || !mediatest.Near(frame.At(9, 9), want, 12) {
+				t.Errorf("%s at %v: %v %v, want %v", name, at, frame.Rect, frame.At(9, 9), want)
+			}
+		}
+	}
 }

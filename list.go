@@ -77,7 +77,7 @@ func (a *app) row(it *item) {
 				return it.problem.Get()
 			}
 			return it.path
-		}).Checked(func() bool { v := a.video.Get(); return v != nil && v.path == it.path }).
+		}).Checked(func() bool { v := a.video.Get(); return v != nil && v.Path == it.path }).
 			Disabled(func() bool { return a.busy() || it.state.Get() == unreadable }).DimDisabled(false).
 			OnClick(func() { a.show(it) }).Style(row).Children(func() {
 			ui.Box().Style(s.Width(64), s.Height(36), s.Shrink(0), s.Radius(4), s.Overflow(s.Clip), s.Background(s.Palette.SurfacePressed)).Children(func() {

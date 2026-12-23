@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"instamark/internal/mediatest"
+	"instamark/internal/video"
 	"instamark/internal/watermark"
 )
 
@@ -308,20 +309,20 @@ func TestTurnAndOutline(t *testing.T) {
 	// The export is as the preview shows it.
 	click(t, tt, "Add Watermark")
 	settle(t, a, tt)
-	original, err := openVideo(t.Context(), a.ffmpeg, filepath.Join(dir, "a.mp4"))
+	original, err := video.Open(t.Context(), a.ffmpeg, filepath.Join(dir, "a.mp4"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	exported, err := openVideo(t.Context(), a.ffmpeg, filepath.Join(dir, "a-instamark.mp4"))
+	exported, err := video.Open(t.Context(), a.ffmpeg, filepath.Join(dir, "a-instamark.mp4"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	preview, marked, off := a.mark.Peek().Preview(original.frame, original.size, a.peekPlacement()), 0, 0
-	for y := range original.size.Y {
-		for x := range original.size.X {
-			if !mediatest.Near(preview.At(x, y), original.frame.At(x, y), 40) {
+	preview, marked, off := a.mark.Peek().Preview(original.Frame, original.Size, a.peekPlacement()), 0, 0
+	for y := range original.Size.Y {
+		for x := range original.Size.X {
+			if !mediatest.Near(preview.At(x, y), original.Frame.At(x, y), 40) {
 				marked++
-				if !mediatest.Near(exported.frame.At(x, y), preview.At(x, y), 60) {
+				if !mediatest.Near(exported.Frame.At(x, y), preview.At(x, y), 60) {
 					off++
 				}
 			}

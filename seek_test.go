@@ -12,29 +12,6 @@ import (
 	"instamark/internal/mediatest"
 )
 
-func TestFrameAt(t *testing.T) {
-	ffmpeg := mediatest.FFmpeg(t)
-	flat := mediatest.RedThenBlue(t, ffmpeg, "flat.mp4")
-	for name, path := range map[string]string{
-		"plain":       flat,
-		"upright":     mediatest.Clip(t, ffmpeg, "a.mp4", "-display_rotation", "90", "-i", flat, "-c", "copy"),
-		"longer song": mediatest.RedThenBlue(t, ffmpeg, "b.mp4", "-f", "lavfi", "-i", "sine=d=4.7"),
-	} {
-		v, err := openVideo(t.Context(), ffmpeg, path)
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		for at, want := range map[float64]color.Color{0: mediatest.Red, v.at: v.frame.At(9, 9), 1.9: mediatest.Red, 2.1: mediatest.Blue, v.duration.Seconds(): mediatest.Blue} {
-			frame, err := v.frameAt(t.Context(), ffmpeg, at)
-			if err != nil {
-				t.Errorf("%s at %v: %v", name, at, err)
-			} else if frame.Rect != v.frame.Rect || !mediatest.Near(frame.At(9, 9), want, 12) {
-				t.Errorf("%s at %v: %v %v, want %v", name, at, frame.Rect, frame.At(9, 9), want)
-			}
-		}
-	}
-}
-
 func TestSeek(t *testing.T) {
 	ffmpeg := mediatest.FFmpeg(t)
 	path := mediatest.RedThenBlue(t, ffmpeg, "a.mp4")
@@ -90,7 +67,7 @@ func TestSeek(t *testing.T) {
 		time.Sleep(3 * time.Millisecond)
 		tt.Frame()
 	}
-	if v := a.video.Peek(); a.frame.Peek().Rect.Size() != image.Pt(320, 180) || a.at.Peek() != v.at || a.seeking {
+	if v := a.video.Peek(); a.frame.Peek().Rect.Size() != image.Pt(320, 180) || a.at.Peek() != v.At || a.seeking {
 		t.Errorf("shows %v at %v after another video", a.frame.Peek().Rect, a.at.Peek())
 	}
 	if u := tt.Untracked(); len(u) > 0 {

@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"instamark/internal/ffmpeg"
+	"instamark/internal/video"
 	"instamark/internal/watermark"
 )
 
@@ -70,16 +71,16 @@ type app struct {
 	ctx *ui.Context
 
 	phase     *ui.Signal[phase]
-	problem   *ui.Signal[string]      // what went wrong last, or ""
-	activity  *ui.Signal[string]      // what opening or exporting is doing
-	progress  *ui.Signal[float64]     // of opening or exporting, negative when unknown
-	items     *ui.Signal[[]*item]     // the videos to watermark
-	video     *ui.Signal[*video]      // the one of them that the preview shows
-	at        *ui.Signal[float64]     // the time to show of it, in seconds
-	frame     *ui.Signal[*image.RGBA] // its frame there, once read
-	remaining *ui.Signal[string]      // the time an export still takes, or ""
-	retry     *ui.Signal[bool]        // whether ffmpeg is still to be found
-	scanning  *ui.Signal[bool]        // whether folders are being read for videos
+	problem   *ui.Signal[string]       // what went wrong last, or ""
+	activity  *ui.Signal[string]       // what opening or exporting is doing
+	progress  *ui.Signal[float64]      // of opening or exporting, negative when unknown
+	items     *ui.Signal[[]*item]      // the videos to watermark
+	video     *ui.Signal[*video.Video] // the one of them that the preview shows
+	at        *ui.Signal[float64]      // the time to show of it, in seconds
+	frame     *ui.Signal[*image.RGBA]  // its frame there, once read
+	remaining *ui.Signal[string]       // the time an export still takes, or ""
+	retry     *ui.Signal[bool]         // whether ffmpeg is still to be found
+	scanning  *ui.Signal[bool]         // whether folders are being read for videos
 
 	kind                  *ui.Signal[int]
 	text                  *ui.Signal[string]
@@ -148,7 +149,7 @@ func newApp() *app {
 		activity:    ui.NewSignal(""),
 		progress:    ui.NewSignal(-1.0),
 		items:       ui.NewSignalFunc[[]*item](nil, nil),
-		video:       ui.NewSignal[*video](nil),
+		video:       ui.NewSignal[*video.Video](nil),
 		at:          ui.NewSignal(0.0),
 		frame:       ui.NewSignal[*image.RGBA](nil),
 		remaining:   ui.NewSignal(""),
@@ -168,7 +169,7 @@ func newApp() *app {
 		limit:       ui.NewSignal(""),
 		ownLimit:    ui.NewSignal(false),
 		typedLimit:  ui.NewSignal(""),
-		speed:       ui.NewSignal(defaultSpeed),
+		speed:       ui.NewSignal(video.DefaultSpeed),
 		shadow:      ui.NewSignal(true),
 		outline:     ui.NewSignal(false),
 		looks:       ui.NewSignalFunc[[]savedLook](nil, nil),
@@ -350,7 +351,7 @@ func (a *app) chooseLogo() {
 // none, or no single one.
 func (a *app) markRect() image.Rectangle {
 	if v := a.video.Peek(); v != nil && a.mark.Peek() != nil && !a.repeat.Peek() {
-		return a.rectIn(v.size)
+		return a.rectIn(v.Size)
 	}
 	return image.Rectangle{}
 }
@@ -362,7 +363,7 @@ func (a *app) onMark(at image.Point, slack float64) bool {
 		return false
 	}
 	mark := a.mark.Peek()
-	return a.peekPlacement().Holds(a.video.Peek().size, mark.W, mark.H, at, slack)
+	return a.peekPlacement().Holds(a.video.Peek().Size, mark.W, mark.H, at, slack)
 }
 
 // rectIn is where the watermark goes in a video of the size frame.
@@ -505,7 +506,7 @@ func (a *app) editor() {
 			titleBar(false, func() {
 				ui.Text(func() string {
 					if v := a.video.Get(); v != nil {
-						return filepath.Base(v.path)
+						return filepath.Base(v.Path)
 					}
 					return ""
 				}).Style(small, s.MaxLines(1))
@@ -547,7 +548,7 @@ func (a *app) draggable(el ui.Element) {
 		if v == nil {
 			return
 		}
-		size := v.size
+		size := v.Size
 		scale := min(float64(box.W)/float64(size.X), float64(box.H)/float64(size.Y))
 		if scale <= 0 {
 			return
@@ -577,7 +578,7 @@ func (a *app) draggable(el ui.Element) {
 		if by == (image.Point{}) || e.Mods&^ui.Shift != 0 || mark.Empty() || ui.Untrack(a.busy) {
 			return false
 		}
-		size := a.video.Peek().size
+		size := a.video.Peek().Size
 		step := max(2, max(size.X, size.Y)/400*2) // even, as a watermark's corner is
 		if e.Mods == ui.Shift {
 			step *= 10

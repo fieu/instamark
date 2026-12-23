@@ -3,6 +3,8 @@ package main
 import (
 	"strconv"
 	"strings"
+
+	"instamark/internal/video"
 )
 
 // choice is one of the options of a menu: the value saved, and its name.
@@ -32,7 +34,7 @@ func parseLimit(text string) (limit string, ok bool) {
 
 // speeds are x264's presets to choose from, and the video chip.
 var speeds = []choice{
-	{onChip, "Fast"},
+	{video.OnChip, "Fast"},
 	{"medium", "Balanced"},
 	{"slow", "Best quality"},
 }
@@ -56,7 +58,7 @@ func valid(choices []choice, value, fallback string) string {
 	return fallback
 }
 
-func newEncoding(limit, speed string) encoding {
+func newEncoding(limit, speed string) video.Encoding {
 	mb, _ := strconv.ParseInt(limit, 10, 64)
-	return encoding{limit: mb * 1_000_000, speed: speed}
+	return video.Encoding{Limit: mb * 1_000_000, Speed: speed}
 }

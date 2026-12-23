@@ -1,14 +1,13 @@
-package main
+// Package video opens videos and exports them with a picture over them.
+package video
 
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,16 +20,16 @@ import (
 	"instamark/internal/ffmpeg"
 )
 
-// video is an opened video.
-type video struct {
-	path     string
-	size     image.Point   // as exported
-	duration time.Duration // 0 when unknown
-	fps      float64
+// Video is an opened video.
+type Video struct {
+	Path     string
+	Size     image.Point   // as exported
+	Duration time.Duration // 0 when unknown
+	FPS      float64
 	matrix   string      // the color matrix it is tagged with, or ""
 	transfer string      // hlg or pq in an HDR video, or ""
-	at       float64     // the time of frame, in seconds
-	frame    *image.RGBA // an early frame, no larger than maxPreview
+	At       float64     // the time of Frame, in seconds
+	Frame    *image.RGBA // an early frame, no larger than maxPreview
 }
 
 const maxPreview = 1200
@@ -48,9 +47,9 @@ var (
 	transferTag  = regexp.MustCompile(`Video: .*?/(arib-std-b67|smpte2084)[,)]`)
 )
 
-// openVideo reads a frame of the video, a second in, past a fade from black,
-// or the first of a shorter one.
-func openVideo(ctx context.Context, program, path string) (*video, error) {
+// Open reads a frame of the video, a second in, past a fade from black, or the
+// first of a shorter one.
+func Open(ctx context.Context, program, path string) (*Video, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("“%s” cannot be found.", filepath.Base(path))
 	}
@@ -73,61 +72,59 @@ func openVideo(ctx context.Context, program, path string) (*video, error) {
 	if err != nil {
 		return nil, fmt.Errorf("“%s” is not a video Instamark can read.", filepath.Base(path))
 	}
-	v := &video{path: path, size: img.Bounds().Size(), fps: 30, at: at}
+	v := &Video{Path: path, Size: img.Bounds().Size(), FPS: 30, At: at}
 	if m := fpsTag.FindStringSubmatch(log.String()); m != nil {
 		if fps, err := strconv.ParseFloat(m[1], 64); err == nil && fps > 0 {
-			v.fps = fps
+			v.FPS = fps
 		}
 	}
 	if m := durationLine.FindStringSubmatch(log.String()); m != nil {
-		v.duration, _ = time.ParseDuration(fmt.Sprintf("%sh%sm%s.%ss", m[1], m[2], m[3], m[4]))
+		v.Duration, _ = time.ParseDuration(fmt.Sprintf("%sh%sm%s.%ss", m[1], m[2], m[3], m[4]))
 	}
 	if m := matrixTag.FindStringSubmatch(log.String()); m != nil {
 		v.matrix = strings.TrimSuffix(m[1], "nc")
 	}
-	k := min(1, maxPreview/float64(max(v.size.X, v.size.Y)))
-	v.frame = image.NewRGBA(image.Rect(0, 0, max(1, int(float64(v.size.X)*k)), max(1, int(float64(v.size.Y)*k))))
+	k := min(1, maxPreview/float64(max(v.Size.X, v.Size.Y)))
+	v.Frame = image.NewRGBA(image.Rect(0, 0, max(1, int(float64(v.Size.X)*k)), max(1, int(float64(v.Size.Y)*k))))
 	if m := transferTag.FindStringSubmatch(log.String()); m != nil {
 		v.transfer, v.matrix = m[1], "bt2020"
-		if v.frame, err = v.frameAt(ctx, program, at); err != nil {
+		if v.Frame, err = v.FrameAt(ctx, program, at); err != nil {
 			return nil, err
 		}
 		return v, nil
 	}
-	xdraw.ApproxBiLinear.Scale(v.frame, v.frame.Bounds(), img, img.Bounds(), draw.Src, nil)
+	xdraw.ApproxBiLinear.Scale(v.Frame, v.Frame.Bounds(), img, img.Bounds(), draw.Src, nil)
 	return v, nil
 }
 
-var exportName = regexp.MustCompile(`-instamark(-\d+)?\.mp4$`)
-
-// isExport tells whether a file has a name that publish gives.
-func isExport(name string) bool { return exportName.MatchString(name) }
-
-// publish renames tmp to the first free name in dir after original. It claims
-// the name by creating the file, so it never replaces one that exists.
-func publish(tmp, dir, original string) (string, error) {
-	if err := os.Chmod(tmp, 0o644); err != nil { // CreateTemp's are private
-		return "", err
+// FrameAt reads the video's frame at a time, the size of v.Frame.
+func (v *Video) FrameAt(ctx context.Context, program string, seconds float64) (*image.RGBA, error) {
+	size := v.Frame.Rect.Size()
+	filter := fmt.Sprintf("%s,scale=%d:%d", normalize, size.X, size.Y)
+	if v.transfer != "" {
+		filter += "," + toSDR(v.transfer)
 	}
-	name := filepath.Base(original)
-	base := filepath.Join(dir, strings.TrimSuffix(name, filepath.Ext(name))+"-instamark")
-	for i := 1; ; i++ {
-		path := base + ".mp4"
-		if i > 1 {
-			path = fmt.Sprintf("%s-%d.mp4", base, i)
+	var out, log bytes.Buffer
+	// The last frame starts a little before the end, more so where the sound
+	// outlasts the picture.
+	for _, back := range []float64{0, 0.2, 1} {
+		out.Reset()
+		log.Reset()
+		cmd := ffmpeg.Command(ctx, program, "-hide_banner", "-nostdin", "-loglevel", "error",
+			"-ss", strconv.FormatFloat(max(0, seconds-back), 'f', 3, 64), "-i", v.Path,
+			"-map", "0:V:0", "-frames:v", "1", "-vf", filter,
+			"-f", "rawvideo", "-pix_fmt", "rgba", "-")
+		cmd.Stdout, cmd.Stderr = &out, &log
+		err := cmd.Run()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL, 0o644)
-		if errors.Is(err, fs.ErrExist) {
-			continue
+		if out.Len() == 4*size.X*size.Y {
+			return &image.RGBA{Pix: out.Bytes(), Stride: 4 * size.X, Rect: image.Rectangle{Max: size}}, nil
 		}
 		if err != nil {
-			return "", err
+			return nil, fmt.Errorf("Could not show this moment: %s", ffmpeg.LastLine(log.String(), err))
 		}
-		f.Close()
-		if err := os.Rename(tmp, path); err != nil {
-			os.Remove(path)
-			return "", err
-		}
-		return path, nil
 	}
+	return nil, fmt.Errorf("Could not show this moment.")
 }

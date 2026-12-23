@@ -1,4 +1,4 @@
-package main
+package video
 
 import (
 	"bytes"
@@ -11,15 +11,15 @@ import (
 	"instamark/internal/ffmpeg"
 )
 
-// Speeds are the presets of x264, and onChip.
+// Speeds of an encoding are the presets of x264, and OnChip.
 const (
-	onChip       = "hardware" // uses the computer's video chip
-	defaultSpeed = "medium"
+	OnChip       = "hardware" // uses the computer's video chip
+	DefaultSpeed = "medium"
 )
 
 // software is how the processor encodes at a speed.
 func software(speed string, hdr bool) []string {
-	if speed == onChip {
+	if speed == OnChip {
 		speed = "superfast" // where there is no chip to use
 	}
 	if !hdr {
@@ -46,14 +46,14 @@ var chipFound sync.Map
 
 // hardware is how the computer's video chip encodes v, or nil without one that
 // works, which only trying tells.
-func (v *video) hardware(ctx context.Context, program string, hdr bool) []string {
+func (v *Video) hardware(ctx context.Context, program string, hdr bool) []string {
 	args := func(chip []string) []string {
 		codec, format := []string{"-c:v", "h264_" + chip[0]}, []string{"-pix_fmt", "nv12"}
 		if hdr {
 			codec, format = []string{"-c:v", "hevc_" + chip[0]}, []string{"-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"}
 		}
 		if len(chip) == 1 {
-			bits := 0.15 * float64(v.size.X*v.size.Y) * math.Min(v.fps, 60)
+			bits := 0.15 * float64(v.Size.X*v.Size.Y) * math.Min(v.FPS, 60)
 			codec = append(codec, "-b:v", strconv.Itoa(int(bits)))
 		}
 		return append(append(codec, chip[1:]...), format...)

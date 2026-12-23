@@ -54,7 +54,7 @@ func (a *app) remove(it *item) {
 		a.reset()
 	} else {
 		a.items.Set(slices.Delete(slices.Clone(items), i, i+1))
-		if v := a.video.Peek(); v == nil || v.path == it.path {
+		if v := a.video.Peek(); v == nil || v.Path == it.path {
 			a.show(next)
 		}
 	}
@@ -67,7 +67,7 @@ func (a *app) videosNow() func() {
 	before, edition := a.items.Peek(), a.edition
 	var shown *item
 	if v := a.video.Peek(); v != nil {
-		if i := slices.IndexFunc(before, func(it *item) bool { return it.path == v.path }); i >= 0 {
+		if i := slices.IndexFunc(before, func(it *item) bool { return it.path == v.Path }); i >= 0 {
 			shown = before[i]
 		}
 	}

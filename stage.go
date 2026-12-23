@@ -33,7 +33,7 @@ func (a *app) screen() {
 		if v == nil {
 			return nil
 		}
-		return ui.NewBitmap(a.mark.Get().Preview(a.frame.Get(), v.size, a.placement()))
+		return ui.NewBitmap(a.mark.Get().Preview(a.frame.Get(), v.Size, a.placement()))
 	})
 	light := ui.NewMemo(func() *ui.Bitmap {
 		if frame := a.frame.Get(); frame != nil {
@@ -47,7 +47,7 @@ func (a *app) screen() {
 		if b == nil || v == nil {
 			return
 		}
-		w, h := float32(v.size.X), float32(v.size.Y)
+		w, h := float32(v.Size.X), float32(v.Size.Y)
 		scale := min(r.W/w, r.H/h)
 		w, h = w*scale, h*scale
 		at := ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-h)/2, W: w, H: h}

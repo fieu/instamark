@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"instamark/internal/mediatest"
+	"instamark/internal/video"
 )
 
 // TestPictures drops each kind of image and exports a video with it.
@@ -31,24 +32,24 @@ func TestPictures(t *testing.T) {
 			}
 			click(t, tt, "Add Watermark")
 			settle(t, a, tt)
-			before, err := openVideo(t.Context(), a.ffmpeg, filepath.Join(dir, "a.mp4"))
+			before, err := video.Open(t.Context(), a.ffmpeg, filepath.Join(dir, "a.mp4"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			after, err := openVideo(t.Context(), a.ffmpeg, filepath.Join(dir, "a-instamark.mp4"))
+			after, err := video.Open(t.Context(), a.ffmpeg, filepath.Join(dir, "a-instamark.mp4"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := a.rectIn(after.size)
+			r := a.rectIn(after.Size)
 			y := (r.Min.Y + r.Max.Y) / 2
-			if got := after.frame.At(r.Min.X+r.Dx()/4, y); !mediatest.Near(got, mediatest.Red, 25) {
+			if got := after.Frame.At(r.Min.X+r.Dx()/4, y); !mediatest.Near(got, mediatest.Red, 25) {
 				t.Errorf("left half %v", got)
 			}
 			x, want := r.Min.X+r.Dx()*3/4, right
 			if format == "png" {
-				want = before.frame.At(x, y) // the video shows through
+				want = before.Frame.At(x, y) // the video shows through
 			}
-			if got := after.frame.At(x, y); !mediatest.Near(got, want, 25) {
+			if got := after.Frame.At(x, y); !mediatest.Near(got, want, 25) {
 				t.Errorf("right half %v, want %v", got, want)
 			}
 		})

@@ -1,26 +1,30 @@
-package main
+package video
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"instamark/internal/ffmpeg"
 )
 
-// encoding is how to write a video.
-type encoding struct {
-	limit int64  // the most bytes the file may have, or 0
-	speed string // onChip or one of x264's presets
-	part  trim   // of the video to keep
+// Encoding is how to write a video.
+type Encoding struct {
+	Limit int64  // the most bytes the file may have, or 0
+	Speed string // OnChip or one of x264's presets
+	Part  Trim   // of the video to keep
 }
 
 // fit is what a video is reduced to for a limit.
@@ -39,17 +43,17 @@ const (
 
 // fitIn finds the bitrates that fill limit with length of the video, and the
 // largest picture that is sharp at them. ok is false for a length too long.
-func (v *video) fitIn(limit int64, length time.Duration) (f fit, ok bool) {
+func (v *Video) fitIn(limit int64, length time.Duration) (f fit, ok bool) {
 	seconds := length.Seconds()
 	// The container describes each frame, and each piece of sound.
-	overhead := 3000 + seconds*(v.fps*10+47*8)
+	overhead := 3000 + seconds*(v.FPS*10+47*8)
 	total := (float64(limit)*0.985 - overhead) * 8 / seconds
 	if total < leastBitrate {
 		return fit{}, false
 	}
 	audio := min(128_000, max(32_000, total*0.12))
-	f = fit{video: int64(total - audio), audio: int64(audio), size: v.size, fps: v.fps}
-	w, h := float64(v.size.X), float64(v.size.Y)
+	f = fit{video: int64(total - audio), audio: int64(audio), size: v.Size, fps: v.FPS}
+	w, h := float64(v.Size.X), float64(v.Size.Y)
 	sharp := func() float64 { return float64(f.video) / (w * h * f.fps * goodBits) }
 	if sharp() < 1 {
 		f.fps = min(f.fps, 30)
@@ -62,15 +66,15 @@ func (v *video) fitIn(limit int64, length time.Duration) (f fit, ok bool) {
 	return f, true
 }
 
-// export writes the video, or the part of it that enc keeps, with mark over it
+// Export writes the video, or the part of it that enc keeps, with mark over it
 // at a point into the folder dir, or next to the original for "", and returns
 // the new file's path. progress gets 0 to 1, or -1 when the length is unknown.
 // Nothing is left behind if it fails or ctx is canceled.
 //
 // An HDR video stays one, unless it has to fit a limit: such files go to sites
 // that want ordinary ones.
-func (v *video) export(ctx context.Context, program, dir string, mark *image.RGBA, at image.Point, enc encoding, progress func(float64)) (string, error) {
-	hdr := v.transfer != "" && enc.limit == 0 && canHEVC(ctx, program)
+func (v *Video) Export(ctx context.Context, program, dir string, mark *image.RGBA, at image.Point, enc Encoding, progress func(float64)) (string, error) {
+	hdr := v.transfer != "" && enc.Limit == 0 && canHEVC(ctx, program)
 	var picture image.Image = mark
 	if hdr {
 		picture = toHDR(mark, v.transfer)
@@ -80,7 +84,7 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 		return "", err
 	}
 	if dir == "" {
-		dir = filepath.Dir(v.path)
+		dir = filepath.Dir(v.Path)
 	}
 	tmp, err := os.CreateTemp(dir, ".instamark-*.mp4")
 	if err != nil {
@@ -105,15 +109,15 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 		base += "," + toSDR(v.transfer) + "," + toYUV + ",format=yuv420p"
 		tags = []string{"-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"}
 	}
-	seek, source, stop := enc.part.cut()
+	seek, source, stop := enc.Part.cut()
 	filter := fmt.Sprintf("%s%s[v];[1:v]%s,format=yuva420p%s[m];[v][m]overlay=%d:%d:format=%s", source, base, toYUV, depth, at.X, at.Y, planes)
 	// run encodes to output with args, whose progress goes from one fraction of the
 	// whole to another. What is shown never goes back, as ffmpeg's does a little
 	// at times, and a pass done again would.
-	shown, length := 0.0, enc.part.length(v.duration)
+	shown, length := 0.0, enc.Part.Length(v.Duration)
 	tags = append(tags, stop...)
 	run := func(filter string, from, to float64, output string, args ...string) error {
-		args = append(append(slices.Clone(seek), "-i", v.path, "-f", "png_pipe", "-i", "pipe:0",
+		args = append(append(slices.Clone(seek), "-i", v.Path, "-f", "png_pipe", "-i", "pipe:0",
 			"-filter_complex", filter+"[out]", "-map", "[out]"), append(args, append(tags, output)...)...)
 		_, err := ffmpeg.Run(ctx, program, markPNG.Bytes(), func(at time.Duration) {
 			if length > 0 {
@@ -125,10 +129,10 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 	}
 	progress(-1)
 	usual := []string{"-map", "0:a:0?", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"}
-	inSoftware := software(enc.speed, hdr)
-	if enc.limit == 0 {
+	inSoftware := software(enc.Speed, hdr)
+	if enc.Limit == 0 {
 		var chip []string
-		if enc.speed == onChip {
+		if enc.Speed == OnChip {
 			chip = v.hardware(ctx, program, hdr)
 		}
 		// A chip may still refuse a video, such as a very large one.
@@ -140,17 +144,17 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 				return "", err
 			}
 		}
-		return publish(tmp.Name(), dir, v.path)
+		return publish(tmp.Name(), dir, v.Path)
 	}
 
-	if v.duration == 0 {
-		if v.duration, err = ffmpeg.Run(ctx, program, nil, func(time.Duration) {}, "-i", v.path, "-map", "0:V:0", "-c", "copy", "-f", "null", "-"); err != nil {
+	if v.Duration == 0 {
+		if v.Duration, err = ffmpeg.Run(ctx, program, nil, func(time.Duration) {}, "-i", v.Path, "-map", "0:V:0", "-c", "copy", "-f", "null", "-"); err != nil {
 			return "", err
 		}
-		length = enc.part.length(v.duration)
+		length = enc.Part.Length(v.Duration)
 	}
-	tooLong := fmt.Errorf("“%s” is too long to fit in %d MB. Choose a larger file size.", filepath.Base(v.path), enc.limit/1_000_000)
-	f, ok := v.fitIn(enc.limit, length)
+	tooLong := fmt.Errorf("“%s” is too long to fit in %d MB. Choose a larger file size.", filepath.Base(v.Path), enc.Limit/1_000_000)
+	f, ok := v.fitIn(enc.Limit, length)
 	if !ok {
 		return "", tooLong
 	}
@@ -159,29 +163,29 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 		if err != nil {
 			return 0, false
 		}
-		return info.Size(), info.Size() <= enc.limit
+		return info.Size(), info.Size() <= enc.Limit
 	}
 	start := 0.0
-	if float64(f.video) > ampleBits*float64(v.size.X*v.size.Y)*v.fps {
+	if float64(f.video) > ampleBits*float64(v.Size.X*v.Size.Y)*v.FPS {
 		// A short video may fit as it is, smaller than one made to fill the
 		// limit. ffmpeg stops soon after the limit if not, which some versions
 		// call an error.
 		start = 0.4
-		err := run(filter, 0, start, tmp.Name(), append(append(inSoftware, usual...), "-fs", strconv.FormatInt(enc.limit*11/10, 10))...)
+		err := run(filter, 0, start, tmp.Name(), append(append(inSoftware, usual...), "-fs", strconv.FormatInt(enc.Limit*11/10, 10))...)
 		size, ok := fits()
-		if err != nil && (ctx.Err() != nil || size <= enc.limit) {
+		if err != nil && (ctx.Err() != nil || size <= enc.Limit) {
 			return "", err
 		}
 		if ok {
-			return publish(tmp.Name(), dir, v.path)
+			return publish(tmp.Name(), dir, v.Path)
 		}
 	}
 
 	// Two passes: the first finds where the video needs its bits.
-	if f.fps < v.fps {
+	if f.fps < v.FPS {
 		filter += fmt.Sprintf(",fps=%g", f.fps)
 	}
-	if f.size != v.size {
+	if f.size != v.Size {
 		filter += fmt.Sprintf(",scale=%d:%d:flags=lanczos", f.size.X, f.size.Y)
 	}
 	logs, err := os.MkdirTemp("", "instamark-")
@@ -205,14 +209,48 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 		}
 		size, ok := fits()
 		if ok {
-			return publish(tmp.Name(), dir, v.path)
+			return publish(tmp.Name(), dir, v.Path)
 		}
 		// x264 misses at times, in short videos above all.
-		over := float64(size-enc.limit) * 8 / length.Seconds()
+		over := float64(size-enc.Limit) * 8 / length.Seconds()
 		bits = min(int64(float64(bits)*0.95), bits-int64(over*1.1))
 		if bits < leastBitrate/4 {
 			break
 		}
 	}
 	return "", tooLong
+}
+
+var exportName = regexp.MustCompile(`-instamark(-\d+)?\.mp4$`)
+
+// IsExport tells whether a file has a name that publish gives.
+func IsExport(name string) bool { return exportName.MatchString(name) }
+
+// publish renames tmp to the first free name in dir after original. It claims
+// the name by creating the file, so it never replaces one that exists.
+func publish(tmp, dir, original string) (string, error) {
+	if err := os.Chmod(tmp, 0o644); err != nil { // CreateTemp's are private
+		return "", err
+	}
+	name := filepath.Base(original)
+	base := filepath.Join(dir, strings.TrimSuffix(name, filepath.Ext(name))+"-instamark")
+	for i := 1; ; i++ {
+		path := base + ".mp4"
+		if i > 1 {
+			path = fmt.Sprintf("%s-%d.mp4", base, i)
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		f.Close()
+		if err := os.Rename(tmp, path); err != nil {
+			os.Remove(path)
+			return "", err
+		}
+		return path, nil
+	}
 }
