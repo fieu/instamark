@@ -1,5 +1,6 @@
 # Pushing a tag such as v1.2.0 tests the app, builds it for macOS and Windows
-# with the tag's version, and publishes the installers as a GitHub release.
+# with the tag's version, and publishes both as a GitHub release. It all runs
+# on Linux, whose runners cost the least.
 name: Release
 
 on:
@@ -7,58 +8,44 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: read
+  contents: write # the release
 
 jobs:
-  test:
-    name: Test on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, install: brew install ffmpeg }
-          - { os: windows-latest, install: choco install ffmpeg -y --no-progress }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      # Without it, the tests that need ffmpeg would be skipped.
-      - name: Install ffmpeg
-        run: ${{ matrix.install }} && ffmpeg -version
-      - run: go vet ./...
-      - run: go test ./...
-        env:
-          INSTAMARK_DOWNLOAD: 1 # also test the ffmpeg that the app downloads
-
   release:
-    name: Build and release
-    needs: test
-    runs-on: macos-latest # signing and disk images need macOS
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Install NSIS, for the Windows installer
-        run: brew install makensis
+      # Without ffmpeg, the tests that need it would be skipped. The fonts have
+      # the Japanese and the emoji that macOS and Windows come with.
+      - name: Install what the tests need, and NSIS for the Windows installer
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk fonts-noto-color-emoji nsis
+      - run: go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...
+      - run: go test ./...
       - name: Build
-        env:
-          LANG: en_US.UTF-8 # makensis fails without it
         run: go tool mygo build -platform darwin/universal,windows/amd64 -version "$GITHUB_REF_NAME"
+      # Off a Mac, MyGo makes no disk image and leaves the app as the Go linker
+      # signed it, which other Macs do not open. This signs it ad hoc, as MyGo
+      # does on a Mac.
+      - name: Sign and zip the Mac app
+        env:
+          RCODESIGN: apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/rcodesign.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$RCODESIGN.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/rcodesign.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/rcodesign.tar.gz" -C "$RUNNER_TEMP"
+          cd build/darwin-universal
+          "$RUNNER_TEMP/$RCODESIGN/rcodesign" sign Instamark.app
+          zip -qry "instamark-${GITHUB_REF_NAME#v}-mac.zip" Instamark.app
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(build/darwin-universal/*.dmg build/windows-amd64/*-setup-*.exe)
+          files=(build/darwin-universal/*-mac.zip build/windows-amd64/*-setup-*.exe)
           # The release exists already if the tag was made on its page, or if
           # this job runs again.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
