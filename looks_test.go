@@ -149,3 +149,55 @@ func TestSavedLooks(t *testing.T) {
 		t.Errorf("signals read once, outside any binding, at %v", u)
 	}
 }
+
+// Files from before a watermark could be turned or outlined show it as it was.
+func TestOlderFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	const old = `"text": "© Ada", "font": "Poppins", "color": "#ffffffff", "shadow": true, "x": 1, "y": 1, "inset": true, "size": 25, "opacity": 70`
+	os.WriteFile(path, []byte(`{`+old+`, "repeat": false}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "watermarks.json"), []byte(`[{"name": "Once", `+old+`, "repeat": false}, {"name": "All over", `+old+`, "repeat": true}]`), 0o600)
+	a := newApp()
+	if err := a.loadSettings(path); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.view, 940, 620)
+	tt.Frame()
+	check := func(name string, repeat bool, angle float64) {
+		t.Helper()
+		if p := a.peekPlacement(); p.repeat != repeat || p.angle != angle || a.outline.Peek() {
+			t.Errorf("%s is %+v, outline %v", name, p, a.outline.Peek())
+		}
+		if shown := ui.Untrack(a.lookName); shown != name {
+			t.Errorf("%s shows as %q", name, shown)
+		}
+	}
+	check("Once", false, 0)
+	a.angle.Set(33)
+	a.repeatAngle.Set(-5)
+	a.outline.Set(true)
+	a.useLook("All over")
+	check("All over", true, 20)
+	a.useLook("Once")
+	check("Once", false, 0)
+}
+
+func TestSavedTurn(t *testing.T) {
+	a := newApp()
+	a.settingsPath = filepath.Join(t.TempDir(), "settings.json")
+	ui.NewTester(a.view, 940, 620)
+	a.text.Set("© Ada")
+	a.angle.Set(30)
+	a.outline.Set(true)
+	a.saveLook("Tilted")
+
+	b := newApp()
+	if err := b.loadSettings(a.settingsPath); err != nil {
+		t.Fatal(err)
+	}
+	ui.NewTester(b.view, 940, 620)
+	b.useLook("Tilted")
+	if b.angle.Peek() != 30 || !b.outline.Peek() {
+		t.Errorf("restored %+v", ui.Untrack(b.look))
+	}
+}

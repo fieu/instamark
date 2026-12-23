@@ -17,7 +17,7 @@ func TestFonts(t *testing.T) {
 	black := s.Hex("#000000")
 	seen := map[float64]string{}
 	for _, f := range fonts {
-		wm := textWatermark("Sample Studio", f, black, false)
+		wm := textWatermark("Sample Studio", f, black, false, false)
 		if wm == nil {
 			t.Fatalf("%s draws nothing", f.name)
 		}
@@ -29,7 +29,7 @@ func TestFonts(t *testing.T) {
 		// Ink at an edge of the canvas would be cut: the picture is cropped
 		// from it, so its corner tells how much room was left.
 		for _, text := range []string{"WWWWWWWWWWWWWWWW", "ÅÉfgjpqy", "f", "@", "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"} {
-			wm := textWatermark(text, f, black, false)
+			wm := textWatermark(text, f, black, false, false)
 			img := wm.picture
 			if at := img.Rect.Min; at.X <= 0 || at.Y <= 0 {
 				t.Errorf("%s: %q is cut off at %v", f.name, text, at)

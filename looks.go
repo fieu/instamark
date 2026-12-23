@@ -18,25 +18,40 @@ import (
 // look is a watermark and where it goes, as files keep it. The image is kept
 // whole, as its file may move; its keys are from when it could only be an SVG.
 type look struct {
-	UseImage  bool    `json:"useSVG"`
-	Text      string  `json:"text"`
-	Font      string  `json:"font"`
-	Color     string  `json:"color"`
-	Shadow    bool    `json:"shadow"`
-	ImageName string  `json:"svgName,omitempty"`
-	Image     []byte  `json:"svg,omitempty"`
-	X         float64 `json:"x"`
-	Y         float64 `json:"y"`
-	Inset     bool    `json:"inset"`
-	Size      float64 `json:"size"`
-	Opacity   float64 `json:"opacity"`
-	Repeat    bool    `json:"repeat"`
+	UseImage    bool    `json:"useSVG"`
+	Text        string  `json:"text"`
+	Font        string  `json:"font"`
+	Color       string  `json:"color"`
+	Shadow      bool    `json:"shadow"`
+	ImageName   string  `json:"svgName,omitempty"`
+	Image       []byte  `json:"svg,omitempty"`
+	X           float64 `json:"x"`
+	Y           float64 `json:"y"`
+	Inset       bool    `json:"inset"`
+	Size        float64 `json:"size"`
+	Opacity     float64 `json:"opacity"`
+	Repeat      bool    `json:"repeat"`
+	Outline     bool    `json:"outline"`
+	Angle       float64 `json:"angle"` // of a single watermark
+	RepeatAngle float64 `json:"repeatAngle"`
 }
 
 // savedLook is a look under the name the user gave it.
 type savedLook struct {
 	Name string `json:"name"`
 	look
+}
+
+// UnmarshalJSON gives a look from before the angle could be chosen the one that
+// repeated watermarks had.
+func (l *savedLook) UnmarshalJSON(data []byte) error {
+	type plain savedLook
+	read := plain{look: look{RepeatAngle: defaultRepeatAngle}}
+	if err := json.Unmarshal(data, &read); err != nil {
+		return err
+	}
+	*l = savedLook(read)
+	return nil
 }
 
 const maxLookName = 40 // characters
@@ -47,6 +62,7 @@ func (a *app) look() look {
 	l := look{
 		UseImage: a.kind.Get() == imageMark, Text: a.text.Get(), Font: a.font.Get(), Color: fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A), Shadow: a.shadow.Get(),
 		X: p.x, Y: p.y, Inset: p.inset, Size: a.size.Get(), Opacity: a.opacity.Get(), Repeat: a.repeat.Get(),
+		Outline: a.outline.Get(), Angle: a.angle.Get(), RepeatAngle: a.repeatAngle.Get(),
 	}
 	if g := a.logo.Get(); g != nil {
 		l.ImageName, l.Image = g.name, g.data
@@ -62,10 +78,13 @@ func (a *app) setLook(l look) {
 		a.color.Set(c)
 	}
 	a.shadow.Set(l.Shadow)
+	a.outline.Set(l.Outline)
 	a.position.Set(position{min(1, max(0, l.X)), min(1, max(0, l.Y)), l.Inset})
 	a.size.Set(min(100, max(minSize, l.Size)))
 	a.opacity.Set(min(100, max(minOpacity, l.Opacity)))
 	a.repeat.Set(l.Repeat)
+	a.angle.Set(min(maxAngle, max(-maxAngle, l.Angle)))
+	a.repeatAngle.Set(min(maxAngle, max(-maxAngle, l.RepeatAngle)))
 	if g := a.logo.Peek(); len(l.Image) > 0 && (g == nil || g.name != l.ImageName || !slices.Equal(g.data, l.Image)) {
 		if g, err := newLogo(l.ImageName, l.Image); err == nil {
 			a.logo.Set(g)
@@ -81,7 +100,7 @@ func (a *app) setLook(l look) {
 // essential is l without the text of an image, or the image of a text.
 func (l look) essential() look {
 	if l.UseImage {
-		l.Text, l.Font, l.Color, l.Shadow = "", "", "", false
+		l.Text, l.Font, l.Color, l.Shadow, l.Outline = "", "", "", false, false
 	} else {
 		l.ImageName, l.Image = "", nil
 	}
@@ -98,7 +117,7 @@ func (a *app) useLook(name string) {
 	}
 	l, now := looks[i].look, ui.Untrack(a.look)
 	if l.UseImage {
-		l.Text, l.Font, l.Color, l.Shadow = now.Text, now.Font, now.Color, now.Shadow
+		l.Text, l.Font, l.Color, l.Shadow, l.Outline = now.Text, now.Font, now.Color, now.Shadow, now.Outline
 	} else {
 		l.ImageName, l.Image = now.ImageName, now.Image
 	}

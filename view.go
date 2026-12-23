@@ -93,11 +93,12 @@ type app struct {
 	size                  *ui.Signal[float64]
 	opacity               *ui.Signal[float64]
 	repeat                *ui.Signal[bool]
-	limit                 *ui.Signal[string] // the value of one of limits, or another number of megabytes
-	ownLimit              *ui.Signal[bool]   // whether it is typed
-	typedLimit            *ui.Signal[string] // as it is typed, which may be no limit
-	speed                 *ui.Signal[string] // and of speeds
-	shadow                *ui.Signal[bool]   // under a text
+	angle, repeatAngle    *ui.Signal[float64] // of a single watermark, and of a repeated one
+	limit                 *ui.Signal[string]  // the value of one of limits, or another number of megabytes
+	ownLimit              *ui.Signal[bool]    // whether it is typed
+	typedLimit            *ui.Signal[string]  // as it is typed, which may be no limit
+	speed                 *ui.Signal[string]  // and of speeds
+	shadow, outline       *ui.Signal[bool]    // around a text
 	looks                 *ui.Signal[[]savedLook]
 	lastLook              *ui.Signal[string]   // the name of the one used or saved last
 	styleOpen, exportOpen *ui.Signal[bool]     // the folded controls
@@ -139,48 +140,51 @@ type app struct {
 func newApp() *app {
 	life, end := context.WithCancel(context.Background())
 	return &app{
-		life:       life,
-		end:        end,
-		phase:      ui.NewSignal(empty),
-		problem:    ui.NewSignal(""),
-		activity:   ui.NewSignal(""),
-		progress:   ui.NewSignal(-1.0),
-		items:      ui.NewSignalFunc[[]*item](nil, nil),
-		video:      ui.NewSignal[*video](nil),
-		at:         ui.NewSignal(0.0),
-		frame:      ui.NewSignal[*image.RGBA](nil),
-		remaining:  ui.NewSignal(""),
-		retry:      ui.NewSignal(false),
-		scanning:   ui.NewSignal(false),
-		kind:       ui.NewSignal(textMark),
-		text:       ui.NewSignal(""),
-		font:       ui.NewSignal(fonts[0].name),
-		color:      ui.NewSignal(s.Hex("#ffffff")),
-		logo:       ui.NewSignal[*logo](nil),
-		position:   ui.NewSignal(preset(8)),
-		size:       ui.NewSignal(25.0),
-		opacity:    ui.NewSignal(70.0),
-		repeat:     ui.NewSignal(false),
-		limit:      ui.NewSignal(""),
-		ownLimit:   ui.NewSignal(false),
-		typedLimit: ui.NewSignal(""),
-		speed:      ui.NewSignal(defaultSpeed),
-		shadow:     ui.NewSignal(true),
-		looks:      ui.NewSignalFunc[[]savedLook](nil, nil),
-		lastLook:   ui.NewSignal(""),
-		styleOpen:  ui.NewSignal(false),
-		exportOpen: ui.NewSignal(false),
-		asking:     ui.NewSignal(false),
-		folder:     ui.NewSignal(""),
-		lastFolder: ui.NewSignal(""),
-		cancel:     func() {},
-		stopScan:   func() {},
-		play:       func(sound) {},
-		reveal:     func([]string) error { return nil },
-		copyFile:   func(string) error { return nil },
-		notify:     func(string, string) {},
-		starting:   func() {},
-		showWork:   func(mygo.ProgressBar) {},
+		life:        life,
+		end:         end,
+		phase:       ui.NewSignal(empty),
+		problem:     ui.NewSignal(""),
+		activity:    ui.NewSignal(""),
+		progress:    ui.NewSignal(-1.0),
+		items:       ui.NewSignalFunc[[]*item](nil, nil),
+		video:       ui.NewSignal[*video](nil),
+		at:          ui.NewSignal(0.0),
+		frame:       ui.NewSignal[*image.RGBA](nil),
+		remaining:   ui.NewSignal(""),
+		retry:       ui.NewSignal(false),
+		scanning:    ui.NewSignal(false),
+		kind:        ui.NewSignal(textMark),
+		text:        ui.NewSignal(""),
+		font:        ui.NewSignal(fonts[0].name),
+		color:       ui.NewSignal(s.Hex("#ffffff")),
+		logo:        ui.NewSignal[*logo](nil),
+		position:    ui.NewSignal(preset(8)),
+		size:        ui.NewSignal(25.0),
+		opacity:     ui.NewSignal(70.0),
+		repeat:      ui.NewSignal(false),
+		angle:       ui.NewSignal(0.0),
+		repeatAngle: ui.NewSignal(defaultRepeatAngle),
+		limit:       ui.NewSignal(""),
+		ownLimit:    ui.NewSignal(false),
+		typedLimit:  ui.NewSignal(""),
+		speed:       ui.NewSignal(defaultSpeed),
+		shadow:      ui.NewSignal(true),
+		outline:     ui.NewSignal(false),
+		looks:       ui.NewSignalFunc[[]savedLook](nil, nil),
+		lastLook:    ui.NewSignal(""),
+		styleOpen:   ui.NewSignal(false),
+		exportOpen:  ui.NewSignal(false),
+		asking:      ui.NewSignal(false),
+		folder:      ui.NewSignal(""),
+		lastFolder:  ui.NewSignal(""),
+		cancel:      func() {},
+		stopScan:    func() {},
+		play:        func(sound) {},
+		reveal:      func([]string) error { return nil },
+		copyFile:    func(string) error { return nil },
+		notify:      func(string, string) {},
+		starting:    func() {},
+		showWork:    func(mygo.ProgressBar) {},
 		findFFmpeg: func(ctx context.Context, progress func(float64)) (string, error) {
 			cache, err := mygo.App.Path(mygo.PathCache)
 			if err != nil {
@@ -192,12 +196,19 @@ func newApp() *app {
 }
 
 func (a *app) placement() placement {
-	return placement{a.position.Get(), a.size.Get(), a.opacity.Get(), a.repeat.Get()}
+	repeat := a.repeat.Get()
+	return placement{a.position.Get(), a.size.Get(), a.opacity.Get(), repeat, a.angleOf(repeat).Get()}
 }
 
 // peekPlacement is placement for where nothing follows its changes.
-func (a *app) peekPlacement() placement {
-	return placement{a.position.Peek(), a.size.Peek(), a.opacity.Peek(), a.repeat.Peek()}
+func (a *app) peekPlacement() placement { return ui.Untrack(a.placement) }
+
+// angleOf is the angle of a repeated watermark, or of a single one.
+func (a *app) angleOf(repeat bool) *ui.Signal[float64] {
+	if repeat {
+		return a.repeatAngle
+	}
+	return a.angle
 }
 
 // start runs work on a goroutine, canceling what ran before. done runs on the
@@ -371,7 +382,7 @@ func (a *app) view() {
 	a.ctx.SetTheme(theme)
 	a.mark = ui.NewMemo(func() *watermark {
 		if a.kind.Get() == textMark {
-			return textWatermark(a.text.Get(), fontNamed(a.font.Get()), a.color.Get(), a.shadow.Get())
+			return textWatermark(a.text.Get(), fontNamed(a.font.Get()), a.color.Get(), a.shadow.Get(), a.outline.Get())
 		}
 		if l := a.logo.Get(); l != nil {
 			return l.mark
@@ -533,7 +544,7 @@ func (a *app) draggable(el ui.Element) {
 			int((float64(e.Y)-float64(box.H)/2)/scale)+size.Y/2,
 		)
 		mark := a.markRect()
-		over.Set(!mark.Empty() && !a.busy() && at.In(mark.Inset(-int(slack/scale))))
+		over.Set(!mark.Empty() && !a.busy() && a.peekPlacement().holds(size, a.mark.Peek().w, a.mark.Peek().h, at, slack/scale))
 		switch e.Kind {
 		case ui.PointerPress:
 			if e.Button == 0 && over.Peek() {

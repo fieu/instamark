@@ -37,6 +37,9 @@ func TestSettings(t *testing.T) {
 	a.opacity.Set(33)
 	a.repeat.Set(true)
 	a.shadow.Set(false)
+	a.outline.Set(true)
+	a.angle.Set(-12.5)
+	a.repeatAngle.Set(45)
 	a.limit.Set("20")
 	a.speed.Set("slow")
 	a.setFolder("/Volumes/Work/Done")
@@ -87,10 +90,10 @@ func TestSettingsDamaged(t *testing.T) {
 			t.Errorf("%s: %+v, want the defaults", data, got)
 		}
 	}
-	os.WriteFile(path, []byte(`{"x": -4, "y": 9, "size": 1e9, "opacity": -1}`), 0o600)
+	os.WriteFile(path, []byte(`{"x": -4, "y": 9, "size": 1e9, "opacity": -1, "angle": 500, "repeatAngle": -500}`), 0o600)
 	a := newApp()
 	a.loadSettings(path)
-	if got := a.settings(); got.X != 0 || got.Y != 1 || got.Size != 100 || got.Opacity != minOpacity {
+	if got := a.settings(); got.X != 0 || got.Y != 1 || got.Size != 100 || got.Opacity != minOpacity || got.Angle != maxAngle || got.RepeatAngle != -maxAngle {
 		t.Errorf("out of range: %+v", got)
 	}
 }

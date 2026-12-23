@@ -85,19 +85,20 @@ func (a *app) loadSettings(path string) error {
 // watchSettings saves the settings soon after they change.
 func (a *app) watchSettings() {
 	type choices struct {
-		kind   int
-		text   string
-		font   string
-		color  s.Color
-		shadow bool
-		logo   *logo
+		kind               int
+		text               string
+		font               string
+		color              s.Color
+		shadow, outline    bool
+		angle, repeatAngle float64
+		logo               *logo
 		placement
 		limit, typedLimit, speed, folder, lastFolder, lastLook string
 		ownLimit, styleOpen, exportOpen                        bool
 	}
 	first := true
 	ui.Watch(func() choices {
-		return choices{a.kind.Get(), a.text.Get(), a.font.Get(), a.color.Get(), a.shadow.Get(), a.logo.Get(), a.placement(), a.limit.Get(), a.typedLimit.Get(), a.speed.Get(), a.folder.Get(), a.lastFolder.Get(), a.lastLook.Get(), a.ownLimit.Get(), a.styleOpen.Get(), a.exportOpen.Get()}
+		return choices{a.kind.Get(), a.text.Get(), a.font.Get(), a.color.Get(), a.shadow.Get(), a.outline.Get(), a.angle.Get(), a.repeatAngle.Get(), a.logo.Get(), a.placement(), a.limit.Get(), a.typedLimit.Get(), a.speed.Get(), a.folder.Get(), a.lastFolder.Get(), a.lastLook.Get(), a.ownLimit.Get(), a.styleOpen.Get(), a.exportOpen.Get()}
 	}, func(choices, choices) {
 		if first {
 			first = false

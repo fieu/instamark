@@ -34,6 +34,7 @@ const (
 	maxTextRunes = 100
 	textWidth    = 4000 // about how wide a text's picture is, in pixels
 	maxTextSize  = 500  // and its largest font size, for a short text
+	outlineWidth = 0.05 // of the font size
 )
 
 func svgWatermark(data []byte) (*watermark, error) {
@@ -51,20 +52,28 @@ func svgWatermark(data []byte) (*watermark, error) {
 // textWatermark returns nil for a text with nothing to see. The text is drawn
 // once and then scaled, as fonts space their letters otherwise at other sizes:
 // drawn anew at each, it would not keep its proportions.
-func textWatermark(text string, f font, c s.Color, shadow bool) *watermark {
+func textWatermark(text string, f font, c s.Color, shadow, outline bool) *watermark {
 	runes := []rune(strings.TrimSpace(text))
 	runes = runes[:min(len(runes), maxTextRunes)]
 	var escaped bytes.Buffer
 	if err := xml.EscapeText(&escaped, []byte(string(runes))); err != nil {
 		return nil
 	}
-	// draw draws the text on a canvas with room to spare, and crops it.
+	element := func(c s.Color, size int, stroke string) string {
+		return fmt.Sprintf(`<text x="%[1]d" y="%[2]d" font-family="%[3]s" font-weight="%[4]d" font-size="%[1]d" fill="#%02[5]x%02[6]x%02[7]x"%[8]s>%[9]s</text>`,
+			size, 2*size, f.family(), f.weight, c.R, c.G, c.B, stroke, escaped.Bytes())
+	}
+	// draw draws the text on a canvas with room to spare, and crops it. An outline
+	// is the same text below it, with a stroke.
 	draw := func(size int) *image.RGBA {
 		w, h := (len(runes)+2)*size*3/2, 3*size
+		below := ""
+		if outline {
+			shade := contrast(c)
+			below = element(s.Color{R: shade, G: shade, B: shade}, size, fmt.Sprintf(` stroke="#%02[1]x%02[1]x%02[1]x" stroke-width="%[2]g" stroke-linejoin="round"`, shade, 2*outlineWidth*float64(size)))
+		}
 		svg, err := ui.ParseSVG(fmt.Appendf(nil,
-			`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">`+
-				`<text x="%d" y="%d" font-family="%[5]s" font-weight="%[6]d" font-size="%[3]d" fill="#%02[7]x%02[8]x%02[9]x">%[10]s</text></svg>`,
-			w, h, size, 2*size, f.family(), f.weight, c.R, c.G, c.B, escaped.Bytes()))
+			`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">%s%s</svg>`, w, h, below, element(c, size, "")))
 		if err != nil {
 			return nil
 		}
@@ -88,6 +97,15 @@ func textWatermark(text string, f font, c s.Color, shadow bool) *watermark {
 		img = withShadow(img, size, c)
 	}
 	return &watermark{w: float64(img.Rect.Dx()), h: float64(img.Rect.Dy()), picture: img}
+}
+
+// contrast is the gray that a text of the color c stands out on: black or, for a
+// dark text, white.
+func contrast(c s.Color) uint8 {
+	if 299*int(c.R)+587*int(c.G)+114*int(c.B) < 90*1000 {
+		return 255
+	}
+	return 0
 }
 
 // withShadow puts a soft shadow around a text of a font size, dark or, for a
@@ -127,10 +145,7 @@ func withShadow(text *image.RGBA, size int, c s.Color) *image.RGBA {
 		blur(h, w, w, 1)
 		blur(w, h, 1, w)
 	}
-	shade := 0
-	if 299*int(c.R)+587*int(c.G)+114*int(c.B) < 90*1000 {
-		shade = 255
-	}
+	shade := int(contrast(c))
 	for i, a := range alpha {
 		a = min(255, a*2) * 3 / 4
 		v := uint8(a * shade / 255)
@@ -191,22 +206,67 @@ type placement struct {
 	size     float64 // percent of the frame it fits within
 	opacity  float64 // percent
 	repeat   bool    // all over the frame, whatever the position
+	angle    float64 // degrees, rising to the right
 }
 
-// place returns the watermark's rectangle in a frame. The preview and the
-// export both use it, so they agree. Its corner is on even pixels, where a
-// video's halved color planes have theirs.
-func (p placement) place(frame image.Point, w, h float64) image.Rectangle {
+const (
+	maxAngle           = 90.0 // to either side
+	defaultRepeatAngle = 20.0 // of a repeated watermark
+)
+
+// turned is the size of what holds a rectangle, w by h, turned by an angle.
+func turned(w, h, angle float64) (tw, th float64) {
+	sin, cos := math.Sincos(angle * math.Pi / 180)
+	sin, cos = math.Abs(sin), math.Abs(cos)
+	const less = 1e-6 // than a pixel, which only comes of rounding
+	return math.Ceil(w*cos + h*sin - less), math.Ceil(h*cos + w*sin - less)
+}
+
+// upright is the watermark's size in a frame before it is turned. It is as at
+// any other angle, but for one that would not fit then.
+func (p placement) upright(frame image.Point, w, h float64) (rw, rh float64) {
 	fw, fh := float64(frame.X), float64(frame.Y)
-	margin := 0.04 * min(fw, fh)
+	margin := p.margin(frame)
 	scale := min(
 		min(fw*p.size/100, fw-2*margin)/w,
 		min(fh*p.size/100, fh-2*margin)/h,
 	)
-	rw, rh := max(1, math.Round(w*scale)), max(1, math.Round(h*scale))
+	if !p.repeat && p.angle != 0 {
+		tw, th := turned(w*scale, h*scale, p.angle)
+		scale *= min(1, (fw-2*margin)/tw, (fh-2*margin)/th)
+	}
+	return max(1, math.Round(w*scale)), max(1, math.Round(h*scale))
+}
+
+// margin is the room an inset position leaves at the frame's edges.
+func (p placement) margin(frame image.Point) float64 {
+	return 0.04 * float64(min(frame.X, frame.Y))
+}
+
+// holds tells whether the point at of a frame is on a single watermark, or
+// within slack of it.
+func (p placement) holds(frame image.Point, w, h float64, at image.Point, slack float64) bool {
+	r := p.place(frame, w, h)
+	rw, rh := p.upright(frame, w, h)
+	sin, cos := math.Sincos(p.angle * math.Pi / 180)
+	x := float64(at.X) - float64(r.Min.X+r.Max.X)/2
+	y := float64(at.Y) - float64(r.Min.Y+r.Max.Y)/2
+	return math.Abs(x*cos-y*sin) <= rw/2+slack && math.Abs(x*sin+y*cos) <= rh/2+slack
+}
+
+// place returns the rectangle in a frame that holds the watermark, turned if it
+// is a single one. The preview and the
+// export both use it, so they agree. Its corner is on even pixels, where a
+// video's halved color planes have theirs.
+func (p placement) place(frame image.Point, w, h float64) image.Rectangle {
+	fw, fh := float64(frame.X), float64(frame.Y)
+	rw, rh := p.upright(frame, w, h)
+	if !p.repeat {
+		rw, rh = turned(rw, rh, p.angle)
+	}
 	inset := 0.0
 	if p.position.inset {
-		inset = margin
+		inset = p.margin(frame)
 	}
 	along := func(at, frame, size float64) int {
 		return max(0, int(inset+at*(frame-2*inset-size))&^1)
@@ -247,32 +307,48 @@ func (wm *watermark) over(full image.Point, k float64, p placement) (*image.RGBA
 	at := func(v int) int { return int(math.Round(float64(v) * k)) }
 	r := p.place(full, wm.w, wm.h)
 	if p.repeat {
-		return wm.pattern(image.Pt(at(full.X), at(full.Y)), float64(r.Dx())*k, float64(r.Dy())*k, p.opacity), image.Point{}
+		return wm.pattern(image.Pt(at(full.X), at(full.Y)), float64(r.Dx())*k, float64(r.Dy())*k, p), image.Point{}
 	}
 	r = image.Rect(at(r.Min.X), at(r.Min.Y), max(at(r.Max.X), at(r.Min.X)+1), max(at(r.Max.Y), at(r.Min.Y)+1))
-	return wm.draw(r.Size(), p.opacity), r.Min
+	if p.angle == 0 {
+		return wm.draw(r.Size(), p.opacity), r.Min
+	}
+	w, h := p.upright(full, wm.w, wm.h)
+	return turn(wm.draw(whole(w*k, h*k), p.opacity), r.Size(), p.angle), r.Min
 }
 
-const slant = -20 * math.Pi / 180 // of a repeated watermark, rising to the right
+// whole is a size in whole pixels, at least one.
+func whole(w, h float64) image.Point {
+	return image.Pt(max(1, int(math.Round(w))), max(1, int(math.Round(h))))
+}
 
-// pattern fills a picture of the size frame with the watermark, w by h, in
-// slanted rows around its center, every other row shifted by half a step.
-func (wm *watermark) pattern(frame image.Point, w, h, opacity float64) *image.RGBA {
-	sin, cos := math.Sincos(slant)
-	mark := wm.draw(image.Pt(max(1, int(math.Round(w))), max(1, int(math.Round(h)))), opacity)
+const softEdge = 2 // pixels, clear, around what is turned, which keep its sides smooth
 
-	// One slanted watermark, to copy. The clear edge around the straight one
-	// keeps its sides smooth.
-	const edge = 2
-	src := image.NewRGBA(image.Rectangle{Max: mark.Rect.Size().Add(image.Pt(2*edge, 2*edge))})
-	draw.Draw(src, mark.Rect.Add(image.Pt(edge, edge)), mark, image.Point{}, draw.Src)
+// turn draws mark turned by an angle in the middle of a picture of the given
+// size.
+func turn(mark *image.RGBA, size image.Point, angle float64) *image.RGBA {
+	src := image.NewRGBA(image.Rectangle{Max: mark.Rect.Size().Add(image.Pt(2*softEdge, 2*softEdge))})
+	draw.Draw(src, mark.Rect.Add(image.Pt(softEdge, softEdge)), mark, image.Point{}, draw.Src)
+	sin, cos := math.Sincos(-angle * math.Pi / 180) // the picture's y goes down
 	sw, sh := float64(src.Rect.Dx()), float64(src.Rect.Dy())
-	tw, th := math.Ceil(sw*cos-sh*sin), math.Ceil(sh*cos-sw*sin) // sin is negative
-	tile := image.NewRGBA(image.Rect(0, 0, int(tw), int(th)))
-	xdraw.BiLinear.Transform(tile, f64.Aff3{
+	tw, th := float64(size.X), float64(size.Y)
+	out := image.NewRGBA(image.Rectangle{Max: size})
+	xdraw.BiLinear.Transform(out, f64.Aff3{
 		cos, -sin, (tw - sw*cos + sh*sin) / 2,
 		sin, cos, (th - sw*sin - sh*cos) / 2,
 	}, src, src.Rect, draw.Src, nil)
+	return out
+}
+
+// pattern fills a picture of the size frame with the watermark, w by h, in
+// rows at its angle around the center, every other one shifted by half a step.
+func (wm *watermark) pattern(frame image.Point, w, h float64, p placement) *image.RGBA {
+	sin, cos := math.Sincos(-p.angle * math.Pi / 180)
+	mark := wm.draw(whole(w, h), p.opacity)
+
+	// One turned watermark, to copy.
+	tw, th := turned(float64(mark.Rect.Dx()+2*softEdge), float64(mark.Rect.Dy()+2*softEdge), p.angle)
+	tile := turn(mark, image.Pt(int(tw), int(th)), p.angle)
 
 	out := image.NewRGBA(image.Rectangle{Max: frame})
 	gap := math.Sqrt(w*h) / 2
