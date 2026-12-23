@@ -4,6 +4,9 @@ Drop in one or more videos, type a text or pick an image (SVG, PNG, JPG or BMP),
 and get watermarked copies next to the originals or in a folder you choose. A
 native app for macOS and Windows in Go, made with [MyGo](https://mygo.run/docs).
 
+Dropping a folder adds every video in it and its subfolders, except hidden files
+and earlier exports (`*-instamark.mp4`).
+
 ```sh
 go tool mygo dev      # run, rebuilding on changes
 go test ./...
