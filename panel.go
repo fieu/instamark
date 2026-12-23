@@ -58,7 +58,7 @@ func (a *app) controls() {
 	})
 	rule()
 	fold("Export", heading(13), a.exportOpen, a.exportSummary, func() {
-		menu("File size", a.limit, limits, "Smaller files are for sharing, on Discord or WhatsApp for example. The picture shrinks as far as it must to stay sharp.")
+		a.limitMenu("Smaller files are for sharing, on Discord or WhatsApp for example. The picture shrinks as far as it must to stay sharp.")
 		menu("Speed", a.speed, speeds, "Fast uses the video chip, where there is one. Its files are larger. For a limited file size the processor does the work, as it hits the size better. Best quality takes the longest.")
 		a.saveTo()
 	})
@@ -114,7 +114,7 @@ func (a *app) exportSummary() string {
 	if dir := a.folder.Get(); dir != "" {
 		where = "In “" + filepath.Base(dir) + "”"
 	}
-	return nameOf(limits, a.limit.Get()) + " · " + nameOf(speeds, a.speed.Get()) + "\n" + where
+	return a.limitName() + " · " + nameOf(speeds, a.speed.Get()) + "\n" + where
 }
 
 // fold is a part of the controls that opens on a click. Closed, it says what is

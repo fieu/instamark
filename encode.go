@@ -28,6 +28,19 @@ var limits = []choice{
 	{"50", "Under 50 MB"},
 }
 
+// The least and the most that a limit typed instead may be.
+const minLimit, maxLimit = 8, 250
+
+// parseLimit reads a limit typed as a whole number of megabytes. ok is false
+// for one that is not to be used.
+func parseLimit(text string) (limit string, ok bool) {
+	mb, err := strconv.Atoi(strings.TrimSpace(text))
+	if err != nil || mb < minLimit || mb > maxLimit {
+		return "", false
+	}
+	return strconv.Itoa(mb), true
+}
+
 // speeds are x264's presets to choose from, and the video chip.
 var speeds = []choice{
 	{onChip, "Fast"},
