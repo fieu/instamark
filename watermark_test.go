@@ -145,8 +145,8 @@ func TestTextWatermark(t *testing.T) {
 			t.Errorf("%q makes no watermark", text)
 			continue
 		}
-		if ink := inkBounds(wm.text); ink != wm.text.Rect {
-			t.Errorf("%q: ink %v of %v", text, ink, wm.text.Rect)
+		if ink := inkBounds(wm.picture); ink != wm.picture.Rect {
+			t.Errorf("%q: ink %v of %v", text, ink, wm.picture.Rect)
 		}
 		if wm.w > 2*textWidth {
 			t.Errorf("%q is %v wide", text, wm.w)

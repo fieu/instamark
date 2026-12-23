@@ -14,14 +14,15 @@ import (
 )
 
 // settings are the user's choices as the settings file keeps them, for the
-// next run. The SVG is kept whole, as its file may move.
+// next run. The image is kept whole, as its file may move;
+// its keys are from when it could only be an SVG.
 type settings struct {
-	UseSVG     bool    `json:"useSVG"`
+	UseImage   bool    `json:"useSVG"`
 	Text       string  `json:"text"`
 	Font       string  `json:"font"`
 	Color      string  `json:"color"`
-	SVGName    string  `json:"svgName,omitempty"`
-	SVG        []byte  `json:"svg,omitempty"`
+	ImageName  string  `json:"svgName,omitempty"`
+	Image      []byte  `json:"svg,omitempty"`
 	X          float64 `json:"x"`
 	Y          float64 `json:"y"`
 	Inset      bool    `json:"inset"`
@@ -39,13 +40,13 @@ const saveDelay = 300 * time.Millisecond // so that a drag is saved once, not at
 func (a *app) settings() settings {
 	c, p := a.color.Peek(), a.position.Peek()
 	st := settings{
-		UseSVG: a.kind.Peek() == svgMark, Text: a.text.Peek(), Font: a.font.Peek(), Color: fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A),
+		UseImage: a.kind.Peek() == imageMark, Text: a.text.Peek(), Font: a.font.Peek(), Color: fmt.Sprintf("#%02x%02x%02x%02x", c.R, c.G, c.B, c.A),
 		X: p.x, Y: p.y, Inset: p.inset, Size: a.size.Peek(), Opacity: a.opacity.Peek(), Repeat: a.repeat.Peek(),
 		Limit: a.limit.Peek(), Speed: a.speed.Peek(),
 		Folder: a.folder.Peek(), LastFolder: a.lastFolder.Peek(),
 	}
 	if l := a.logo.Peek(); l != nil {
-		st.SVGName, st.SVG = l.name, l.data
+		st.ImageName, st.Image = l.name, l.data
 	}
 	return st
 }
@@ -78,13 +79,13 @@ func (a *app) loadSettings(path string) error {
 	a.speed.Set(valid(speeds, st.Speed, defaultSpeed))
 	a.folder.Set(st.Folder)
 	a.lastFolder.Set(st.LastFolder)
-	if len(st.SVG) > 0 {
-		if l, err := newLogo(st.SVGName, st.SVG); err == nil {
+	if len(st.Image) > 0 {
+		if l, err := newLogo(st.ImageName, st.Image); err == nil {
 			a.logo.Set(l)
 		}
 	}
-	if st.UseSVG {
-		a.kind.Set(svgMark)
+	if st.UseImage {
+		a.kind.Set(imageMark)
 	}
 	return nil
 }

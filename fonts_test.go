@@ -30,7 +30,7 @@ func TestFonts(t *testing.T) {
 		// from it, so its corner tells how much room was left.
 		for _, text := range []string{"WWWWWWWWWWWWWWWW", "ÅÉfgjpqy", "f", "@", "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"} {
 			wm := textWatermark(text, f, black)
-			img := wm.text
+			img := wm.picture
 			if at := img.Rect.Min; at.X <= 0 || at.Y <= 0 {
 				t.Errorf("%s: %q is cut off at %v", f.name, text, at)
 			}

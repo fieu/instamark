@@ -17,12 +17,13 @@ import (
 	"golang.org/x/image/math/f64"
 )
 
-// watermark is artwork with no margin around it: an SVG file, drawn sharp at
-// any size, or a text, a picture to scale.
+// watermark is artwork: an SVG file, drawn sharp at any size, or a picture to
+// scale, of a text or from a file.
 type watermark struct {
-	w, h float64
-	svg  *ui.SVG
-	text *image.RGBA
+	w, h    float64
+	svg     *ui.SVG
+	picture *image.RGBA
+	smaller []*image.RGBA // the picture halved, again and again
 
 	// What draw made last, which a drag shows again at every move.
 	drawn        *image.RGBA
@@ -82,7 +83,7 @@ func textWatermark(text string, f font, c s.Color) *watermark {
 	if img = draw(min(maxTextSize, max(trial, trial*textWidth/img.Rect.Dx()))); img == nil {
 		return nil
 	}
-	return &watermark{w: float64(img.Rect.Dx()), h: float64(img.Rect.Dy()), text: img}
+	return &watermark{w: float64(img.Rect.Dx()), h: float64(img.Rect.Dy()), picture: img}
 }
 
 // inkBounds is the smallest rectangle holding every visible pixel.
@@ -165,9 +166,15 @@ func (wm *watermark) draw(size image.Point, opacity float64) *image.RGBA {
 		return wm.drawn
 	}
 	var img *image.RGBA
-	if wm.text != nil {
+	if wm.picture != nil {
 		img = image.NewRGBA(image.Rectangle{Max: size})
-		xdraw.BiLinear.Scale(img, img.Rect, wm.text, wm.text.Rect, draw.Src, nil)
+		src := wm.picture
+		for _, half := range wm.smaller { // a large one takes long to scale
+			if half.Rect.Dx() >= size.X && half.Rect.Dy() >= size.Y {
+				src = half
+			}
+		}
+		xdraw.BiLinear.Scale(img, img.Rect, src, src.Rect, draw.Src, nil)
 	} else {
 		img = wm.svg.Image(size.X, size.Y, color.Black)
 	}

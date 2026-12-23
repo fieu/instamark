@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -26,11 +28,11 @@ const (
 )
 
 const (
-	textMark = iota // the indexes of the Text and SVG segments
-	svgMark
+	textMark = iota // the indexes of the Text and Image segments
+	imageMark
 )
 
-// logo is an SVG file chosen as the watermark.
+// logo is an image file chosen as the watermark.
 type logo struct {
 	name    string
 	data    []byte
@@ -39,11 +41,17 @@ type logo struct {
 }
 
 func newLogo(name string, data []byte) (*logo, error) {
-	mark, err := svgWatermark(data)
+	mark, err := pictureWatermark(data)
+	if errors.Is(err, image.ErrFormat) {
+		mark, err = svgWatermark(data)
+	}
 	if err != nil {
 		return nil, err
 	}
 	l := &logo{name: name, data: data, mark: mark}
+	if mark.svg == nil {
+		return l, nil
+	}
 	if missing := mark.svg.Unsupported(); len(missing) > 0 {
 		l.warning = "Not shown: " + strings.Join(missing, ", ")
 	}
@@ -219,7 +227,7 @@ func (a *app) busy() bool {
 	return p == opening || p == exporting
 }
 
-// drop takes files dropped on the window: an SVG is the watermark, anything
+// drop takes files dropped on the window: an image is the watermark, anything
 // else a video.
 func (a *app) drop(files []string) {
 	if a.busy() {
@@ -228,7 +236,7 @@ func (a *app) drop(files []string) {
 	a.problem.Set("")
 	var logos, videos []string
 	for _, path := range files {
-		if strings.EqualFold(filepath.Ext(path), ".svg") {
+		if slices.Contains(logoTypes, strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")) {
 			logos = append(logos, path)
 		} else {
 			videos = append(videos, path)
@@ -246,16 +254,20 @@ func (a *app) openLogo(path string) {
 	name := filepath.Base(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.fail("Could not open the SVG: " + err.Error())
+		a.fail("Could not open the image: " + err.Error())
 		return
 	}
 	l, err := newLogo(name, data)
+	if errors.Is(err, errPictureTooLarge) {
+		a.fail(fmt.Sprintf("“%s” is too large. Choose a smaller image.", name))
+		return
+	}
 	if err != nil {
-		a.fail(fmt.Sprintf("“%s” is not an SVG Instamark can read.", name))
+		a.fail(fmt.Sprintf("“%s” is not an image Instamark can read.", name))
 		return
 	}
 	a.logo.Set(l)
-	a.kind.Set(svgMark)
+	a.kind.Set(imageMark)
 }
 
 // choose asks for files with one of the extensions, and opens them.
@@ -283,7 +295,7 @@ func (a *app) chooseVideos() {
 }
 
 func (a *app) chooseLogo() {
-	a.choose("Choose an SVG", "SVG images", false, func(paths []string) { a.openLogo(paths[0]) }, "svg")
+	a.choose("Choose an image", "Images", false, func(paths []string) { a.openLogo(paths[0]) }, logoTypes...)
 }
 
 // markRect is where the watermark is in the video shown, empty when there is
@@ -378,7 +390,7 @@ func (a *app) emptyView() {
 	ui.Column().Style(fill, s.Padding(24)).Children(func() {
 		ui.Column().Style(zone).Children(func() {
 			ui.Text("Drop videos here").Style(heading)
-			ui.Text("Add a text or SVG watermark and save copies. Your originals stay as they are.").Style(muted, s.TextAlign(s.Center))
+			ui.Text("Add a text or image watermark and save copies. Your originals stay as they are.").Style(muted, s.TextAlign(s.Center))
 			ui.PrimaryButton("Choose Videos…").OnClick(a.chooseVideos)
 			ui.Text(func() string {
 				if l := a.logo.Get(); l != nil {
@@ -479,7 +491,7 @@ func (a *app) draggable(el ui.Element) {
 }
 
 func (a *app) controls() {
-	ui.Segmented(a.kind, "Text", "SVG").FillEqually().Label("Watermark type")
+	ui.Segmented(a.kind, "Text", "Image").FillEqually().Label("Watermark type")
 	ui.Dynamic(func() {
 		if a.kind.Get() == textMark {
 			ui.Column().Style(s.Gap(8)).Children(func() {
@@ -496,13 +508,13 @@ func (a *app) controls() {
 				if l := a.logo.Get(); l != nil {
 					return l.name
 				}
-				return "Choose SVG…"
+				return "Choose Image…"
 			}).OnClick(a.chooseLogo)
 			ui.Text(func() string {
 				if l := a.logo.Get(); l != nil {
 					return l.warning
 				}
-				return "Or drop one on the window"
+				return "SVG, PNG, JPG or BMP. You can also drop one on the window."
 			}).Style(small).Hidden(func() bool { l := a.logo.Get(); return l != nil && l.warning == "" })
 		})
 	})

@@ -44,7 +44,7 @@ func TestSettings(t *testing.T) {
 	os.Remove(svg) // the settings hold their own copy
 
 	b, tt := open()
-	if got := b.settings(); !reflect.DeepEqual(got, want) || got.SVGName != "logo.svg" {
+	if got := b.settings(); !reflect.DeepEqual(got, want) || got.ImageName != "logo.svg" {
 		t.Errorf("restored %+v, want %+v", got, want)
 	}
 	if b.mark.Peek() == nil {

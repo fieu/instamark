@@ -1,8 +1,8 @@
 # Instamark
 
-Drop in one or more videos, type a text or pick an SVG, and get watermarked
-copies next to the originals or in a folder you choose. A native app for macOS
-and Windows in Go, made with [MyGo](https://mygo.run/docs).
+Drop in one or more videos, type a text or pick an image (SVG, PNG, JPG or BMP),
+and get watermarked copies next to the originals or in a folder you choose. A
+native app for macOS and Windows in Go, made with [MyGo](https://mygo.run/docs).
 
 ```sh
 go tool mygo dev      # run, rebuilding on changes

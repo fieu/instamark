@@ -119,7 +119,7 @@ func TestView(t *testing.T) {
 
 	// Another look is another export.
 	tt.DropFiles(middle, svg)
-	if a.kind.Peek() != svgMark || !tt.HasText("Logo.SVG") {
+	if a.kind.Peek() != imageMark || !tt.HasText("Logo.SVG") {
 		t.Errorf("texts %q after dropping an SVG", tt.Texts())
 	}
 	click(t, tt, "Add Watermark")

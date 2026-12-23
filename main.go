@@ -1,4 +1,4 @@
-// Instamark adds a text or SVG watermark to a video.
+// Instamark adds a text or image watermark to a video.
 package main
 
 import (
