@@ -65,7 +65,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(build/darwin-universal/*-mac.zip build/windows-amd64/*-setup-*.exe)
+          # The Windows app by itself, for use without installing.
+          exe="build/windows-amd64/instamark-${GITHUB_REF_NAME#v}-amd64.exe"
+          cp build/windows-amd64/Instamark.exe "$exe"
+          files=(build/darwin-universal/*-mac.zip build/windows-amd64/*-setup-*.exe "$exe")
           # The release exists already if the tag was made on its page, or if
           # this job runs again.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
