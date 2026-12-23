@@ -227,3 +227,100 @@ func TestTitleBar(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnAndOutline(t *testing.T) {
+	a, tt, dir := batch(t, map[string]string{"a.mp4": "640x360"}, "a.mp4")
+	tt.Resize(940, 1000) // so that no control has to be scrolled to, whatever the fonts
+	tt.Frame()
+	typeAngle := func(typed string) {
+		t.Helper()
+		click(t, tt, "Type the angle")
+		tt.Frame()
+		for range 6 {
+			tt.Key(0, ui.KeyEnd)
+			tt.Key(0, ui.KeyBackspace)
+		}
+		tt.Type(typed)
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+	}
+	for typed, want := range map[string]float64{"45": 45, "-12,5°": -12.5, "300": 90, "-300": -90, "x": 7} {
+		a.angle.Set(7)
+		tt.Frame()
+		typeAngle(typed)
+		if got := a.angle.Peek(); got != want {
+			t.Errorf("typed %q: %v degrees, want %v", typed, got, want)
+		}
+	}
+	// A repeated one has an angle of its own.
+	a.angle.Set(45)
+	click(t, tt, "Repeat across the video")
+	tt.Frame()
+	if !tt.HasExactText("20°") {
+		t.Errorf("texts %q for a repeated watermark", tt.Texts())
+	}
+	typeAngle("10")
+	click(t, tt, "Repeat across the video")
+	tt.Frame()
+	if a.angle.Peek() != 45 || a.repeatAngle.Peek() != 10 || !tt.HasExactText("45°") {
+		t.Errorf("%v degrees, repeated %v", a.angle.Peek(), a.repeatAngle.Peek())
+	}
+
+	plain := a.mark.Peek()
+	click(t, tt, "Outline, for a crisp edge")
+	tt.Frame()
+	if !a.outline.Peek() || a.mark.Peek().h <= plain.h {
+		t.Error("no outline")
+	}
+
+	// It is held where it is seen, not by the empty corners around it.
+	a.size.Set(60)
+	click(t, tt, "Center")
+	tt.Frame()
+	box, _ := tt.Find("Preview")
+	scale := min(box.W/640, box.H/360)
+	at := func(p image.Point) ui.Point {
+		c := box.Center()
+		return ui.Point{X: c.X + float32(p.X-320)*scale, Y: c.Y + float32(p.Y-180)*scale}
+	}
+	before := a.markRect()
+	corner := before.Min.Add(image.Pt(6, 6))
+	tt.Drag(at(corner), at(corner.Add(image.Pt(60, 0))))
+	if a.markRect() != before {
+		t.Error("an empty corner takes hold of the watermark")
+	}
+	middle := before.Min.Add(before.Size().Div(2))
+	tt.Drag(at(middle), at(middle.Add(image.Pt(60, 0))))
+	if d := a.markRect().Min.X - before.Min.X; d < 56 || d > 64 {
+		t.Errorf("dragged by 60 it moves by %d", d)
+	}
+
+	// The export is as the preview shows it.
+	click(t, tt, "Add Watermark")
+	settle(t, a, tt)
+	original, err := openVideo(t.Context(), a.ffmpeg, filepath.Join(dir, "a.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, err := openVideo(t.Context(), a.ffmpeg, filepath.Join(dir, "a-instamark.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, marked, off := a.mark.Peek().preview(original.frame, original.size, a.peekPlacement()), 0, 0
+	for y := range original.size.Y {
+		for x := range original.size.X {
+			if !near(preview.At(x, y), original.frame.At(x, y), 40) {
+				marked++
+				if !near(exported.frame.At(x, y), preview.At(x, y), 60) {
+					off++
+				}
+			}
+		}
+	}
+	if marked < 2000 || off > marked/20 {
+		t.Errorf("%d of the watermark's %d pixels are not as in the preview", off, marked)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}

@@ -37,6 +37,7 @@ func (a *app) controls() {
 					ui.Column().Style(s.Gap(10)).Children(func() {
 						a.fontPicker()
 						ui.Checkbox(a.shadow, "Shadow, to stand out on any video")
+						ui.Checkbox(a.outline, "Outline, for a crisp edge")
 					})
 				}
 			})
@@ -53,8 +54,9 @@ func (a *app) controls() {
 			return "Pick a place, or drag it on the video."
 		}).Style(small, s.Margin(-6, 0, 0))
 		ui.Show(func() bool { return !a.repeat.Get() }, a.positionPicker)
-		slider("Size", a.size, minSize)
-		slider("Opacity", a.opacity, minOpacity)
+		slider("Size", a.size, percent(minSize))
+		slider("Opacity", a.opacity, percent(minOpacity))
+		ui.DynamicOn(a.repeat.Get, func(repeat bool) { slider("Angle", a.angleOf(repeat), degrees) })
 	})
 	rule()
 	fold("Export", heading(13), a.exportOpen, a.exportSummary, func() {
@@ -94,11 +96,16 @@ func (a *app) imageControls() {
 func (a *app) styleSummary() string {
 	var parts []string
 	if a.kind.Get() == textMark {
-		shadow := "no shadow"
-		if a.shadow.Get() {
-			shadow = "shadow"
+		around := "no shadow"
+		switch shadow, outline := a.shadow.Get(), a.outline.Get(); {
+		case shadow && outline:
+			around = "shadow and outline"
+		case shadow:
+			around = "shadow"
+		case outline:
+			around = "outline"
 		}
-		parts = append(parts, a.font.Get()+" font", shadow)
+		parts = append(parts, a.font.Get()+" font", around)
 	}
 	if a.repeat.Get() {
 		parts = append(parts, "repeated")
@@ -148,30 +155,47 @@ func drawArrow(p *ui.Painter, r ui.Rect) {
 	p.StrokePath(&arrow, 1.5, s.Palette.TextMuted)
 }
 
-func slider(name string, value *ui.Signal[float64], lo float64) {
+// span is what a slider goes over.
+type span struct {
+	lo, hi     float64
+	step       float64 // or 0 for none
+	sign, unit string
+}
+
+func percent(lo float64) span { return span{lo, 100, 0, "%", "percent"} }
+
+var degrees = span{-maxAngle, maxAngle, 1, "°", "degrees"} // in steps, so that a drag finds 0 again
+
+func slider(name string, value *ui.Signal[float64], over span) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(26)).Children(func() {
 		ui.Text(name).Style(small, s.Width(54), s.Shrink(0))
-		ui.Slider(value, lo, 100).Label(name).Style(s.Grow(1), s.MinWidth(0))
-		percent(name, value, lo)
+		var bar ui.Element
+		if over.step > 0 {
+			bar = ui.StepSlider(value, over.lo, over.hi, over.step)
+		} else {
+			bar = ui.Slider(value, over.lo, over.hi)
+		}
+		bar.Label(name).Style(s.Grow(1), s.MinWidth(0))
+		number(name, value, over)
 	})
 }
 
-// percent shows a value, which a click makes a field to type another in.
-func percent(name string, value *ui.Signal[float64], lo float64) {
+// number shows a value, which a click makes a field to type another in.
+func number(name string, value *ui.Signal[float64], over span) {
 	typing, typed := ui.NewSignal(false), ui.NewSignal("")
 	keep := func() {
 		if !typing.Peek() {
 			return
 		}
-		if n, ok := parsePercent(typed.Peek()); ok {
-			value.Set(min(100, max(lo, n)))
+		if n, ok := parseNumber(typed.Peek(), over.sign); ok {
+			value.Set(min(over.hi, max(over.lo, n)))
 		}
 		typing.Set(false)
 	}
 	ui.DynamicOn(typing.Get, func(now bool) {
 		box := s.Of(s.Width(46), s.Height(26), s.Shrink(0), s.Padding(0, 4), s.FontSize(12))
 		if now {
-			ui.TextInput(typed).MaxLength(6).OnSubmit(keep).Label(name + " in percent").AutoFocus().OnFocusLeave(keep).
+			ui.TextInput(typed).MaxLength(6).OnSubmit(keep).Label(name + " in " + over.unit).AutoFocus().OnFocusLeave(keep).
 				OnKey(func(e ui.KeyEvent) bool {
 					if e.Key == ui.KeyEscape {
 						typing.Set(false)
@@ -185,14 +209,14 @@ func percent(name string, value *ui.Signal[float64], lo float64) {
 			typed.Set(fmt.Sprintf("%.0f", value.Peek()))
 			typing.Set(true)
 		}).Style(quiet, box, s.Justify(s.End), s.Hover(s.Background(s.Palette.SurfaceHover))).Children(func() {
-			ui.Textf("%.0f%%", value).Style(small)
+			ui.Text(func() string { return fmt.Sprintf("%d%s", int(math.Round(value.Get())), over.sign) }).Style(small)
 		})
 	})
 }
 
-// parsePercent reads a number typed as 25, 25% or 12,5.
-func parsePercent(text string) (float64, bool) {
-	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "%"))
+// parseNumber reads a number typed as 25, 12,5 or with a sign after it, as 25%.
+func parseNumber(text, sign string) (float64, bool) {
+	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), sign))
 	n, err := strconv.ParseFloat(strings.Replace(text, ",", ".", 1), 64)
 	return n, err == nil && !math.IsNaN(n)
 }
