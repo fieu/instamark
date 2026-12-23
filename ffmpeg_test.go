@@ -27,12 +27,10 @@ func testFFmpeg(t *testing.T) string {
 	t.Helper()
 	path := os.Getenv("INSTAMARK_FFMPEG") // to test another build
 	if path == "" {
-		for _, p := range installedFFmpeg() {
-			if exec.Command(p, "-version").Run() == nil {
-				return p
-			}
+		var err error
+		if path, err = exec.LookPath("ffmpeg"); err != nil {
+			t.Skip("no ffmpeg installed")
 		}
-		t.Skip("no ffmpeg installed")
 	}
 	return path
 }
@@ -281,11 +279,11 @@ func TestNewerFFmpeg(t *testing.T) {
 	}
 	old := filepath.Join(dir, "ffmpeg-6.1.1"+exe)
 	os.WriteFile(old, []byte("an old program"), 0o700)
-	if _, err := findFFmpeg(t.Context(), nil, dir, func(float64) {}); err == nil {
+	if _, err := findFFmpeg(t.Context(), dir, func(float64) {}); err == nil {
 		t.Error("the old build is used")
 	}
 	online = true
-	path, err := findFFmpeg(t.Context(), nil, dir, func(float64) {})
+	path, err := findFFmpeg(t.Context(), dir, func(float64) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,11 +303,11 @@ func TestRealDownload(t *testing.T) {
 		t.Skip("INSTAMARK_DOWNLOAD is not set")
 	}
 	dir := t.TempDir()
-	ffmpeg, err := findFFmpeg(t.Context(), nil, dir, func(float64) {})
+	ffmpeg, err := findFFmpeg(t.Context(), dir, func(float64) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := findFFmpeg(t.Context(), nil, dir, func(float64) { t.Error("downloaded twice") }); again != ffmpeg || err != nil {
+	if again, err := findFFmpeg(t.Context(), dir, func(float64) { t.Error("downloaded twice") }); again != ffmpeg || err != nil {
 		t.Fatal(again, err)
 	}
 	t.Setenv("INSTAMARK_FFMPEG", ffmpeg)

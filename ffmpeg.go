@@ -28,8 +28,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// build is a zip archive with a static ffmpeg, to download where none is
-// installed.
+// build is a zip archive with a static ffmpeg to download.
 type build struct{ url, sha256 string }
 
 var (
@@ -49,39 +48,25 @@ func command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// installedFFmpeg lists where an installed ffmpeg may be. Apps opened from
-// Finder do not get the shell's PATH, so Homebrew's directories are named.
-func installedFFmpeg() []string {
-	var paths []string
-	if p, err := exec.LookPath("ffmpeg"); err == nil {
-		paths = append(paths, p)
-	}
-	if runtime.GOOS != "windows" {
-		paths = append(paths, "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg")
-	}
-	return paths
-}
-
-// findFFmpeg returns the first installed ffmpeg that can export, else the one
-// in cacheDir, which it downloads if needed, reporting progress from 0 to 1.
-func findFFmpeg(ctx context.Context, installed []string, cacheDir string, progress func(float64)) (string, error) {
+// findFFmpeg returns the ffmpeg in cacheDir, which it downloads if needed,
+// reporting progress from 0 to 1. One installed on the computer is never used,
+// as other versions may take the arguments differently.
+func findFFmpeg(ctx context.Context, cacheDir string, progress func(float64)) (string, error) {
 	name, old := "ffmpeg-9.1", "ffmpeg-6.1.1" // which earlier versions downloaded
 	if runtime.GOOS == "windows" {
 		name, old = name+".exe", old+".exe"
 	}
 	cached := filepath.Join(cacheDir, name)
-	for _, path := range append(installed, cached) {
-		out, err := command(ctx, path, "-hide_banner", "-encoders").Output()
-		if err == nil && bytes.Contains(out, []byte(" libx264 ")) {
-			return path, nil
-		}
+	out, err := command(ctx, cached, "-hide_banner", "-encoders").Output()
+	if err == nil && bytes.Contains(out, []byte(" libx264 ")) {
+		return cached, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	b, ok := builds[runtime.GOOS+"/"+runtime.GOARCH]
 	if !ok {
-		return "", errors.New("Instamark needs ffmpeg. Install it, then try again.")
+		return "", errors.New("Instamark has no ffmpeg for this system.")
 	}
 	if err := b.download(ctx, cached, progress); err != nil {
 		return "", fmt.Errorf("Could not download ffmpeg: %w", err)

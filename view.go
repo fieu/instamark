@@ -196,7 +196,7 @@ func newApp() *app {
 			if err != nil {
 				return "", err
 			}
-			return findFFmpeg(ctx, installedFFmpeg(), cache, progress)
+			return findFFmpeg(ctx, cache, progress)
 		},
 	}
 }

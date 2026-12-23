@@ -10,4 +10,6 @@ its version number.
 - The Windows app to run without installing now comes as a `.zip`, so that it can
   update itself too.
 - Closing the app during an export asks first.
-- Exports with a file size limit no longer fail with the newest ffmpeg builds.
+- Instamark now always uses its own ffmpeg 9.1, downloaded when you first open a
+  video, and not one installed on your computer. Some newer versions made exports
+  with a file size limit fail.

@@ -127,9 +127,9 @@ checked before the file is saved.
 
 ## ffmpeg
 
-Instamark uses the [ffmpeg](https://ffmpeg.org) installed on your computer if it
-has `libx264`. Otherwise it downloads a static build of ffmpeg 9.1 when you first open a video,
-checks its SHA-256, and keeps it in the app's cache. The builds are from
+Instamark downloads a static build of [ffmpeg](https://ffmpeg.org) 9.1 when you first
+open a video, checks its SHA-256, and keeps it in the app's cache. It never uses an
+ffmpeg installed on your computer, as other versions can behave differently. The builds are from
 [Martin Riedl](https://ffmpeg.martin-riedl.de) for macOS and
 [Gyan Doshi](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) for Windows.
 
@@ -137,7 +137,8 @@ checks its SHA-256, and keeps it in the app's cache. The builds are from
 
 Instamark is written in Go with [MyGo](https://mygo.run/docs). You need
 [Go](https://go.dev/dl/) 1.27.4 or later, and ffmpeg for the tests that export
-videos, which are skipped without it.
+videos, which are skipped without it. They use the one in your `PATH`, or the one that
+`INSTAMARK_FFMPEG` names. The app itself uses ffmpeg 9.1.
 
 ```sh
 git clone https://github.com/fieu/instamark.git
