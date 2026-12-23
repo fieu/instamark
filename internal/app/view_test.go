@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -202,6 +203,37 @@ func TestTitleBar(t *testing.T) {
 		}
 		if video, _ := tt.Find("Preview"); video.Y < bar.Bottom {
 			t.Errorf("%s: the video starts at %v", name, video.Y)
+		}
+		if logo, ok := tt.Find("Instamark"); !ok || logo.X < bar.Left || logo.Y+logo.H > bar.Height {
+			t.Errorf("%s: the app's name is at %v", name, logo)
+		}
+	}
+}
+
+// The name of the video is in the middle of the stage, and a long one is cut
+// off between the app's name and the panel.
+func TestTitle(t *testing.T) {
+	long := strings.Repeat("holiday_", 20) + ".mp4"
+	for _, name := range []string{"a.mp4", long} {
+		_, tt, _ := batch(t, map[string]string{name: "320x180"}, name)
+		for _, left := range []float32{0, 78} {
+			tt.SetTitleBar(ui.TitleBar{Height: 44, Left: left})
+			tt.Resize(720, 600)
+			tt.Frame()
+			logo, _ := tt.Find("Instamark")
+			title, _ := tt.Find(name)
+			stage, _ := tt.Find("Preview")
+			if name == long && (title.X < logo.X+logo.W || title.X+title.W > stage.X+stage.W || title.W < 100) {
+				t.Errorf("left %v: the video's name is at %v, the app's at %v, the stage at %v", left, title, logo, stage)
+			}
+			if off := title.X + title.W/2 - stage.X - stage.W/2; name != long && max(off, -off) > 1 {
+				t.Errorf("left %v: the video's name is %v off the middle", left, off)
+			}
+			clicks := tt.TitleBarDoubleClicks()
+			tt.PressButton(ui.Point{X: logo.X + 5, Y: logo.Y + 5}, 0, 2)
+			if tt.TitleBarDoubleClicks() == clicks {
+				t.Error("a double click on the app's name does not reach the window")
+			}
 		}
 	}
 }

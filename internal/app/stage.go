@@ -8,12 +8,16 @@ import (
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
+	"instamark/icons"
 	"instamark/internal/watermark"
 )
 
+var appIcon = ui.MustParseSVG(icons.App)
+
 // titleBar is the top of a column, which moves the window. The window's own
 // buttons are over it: at the left on a Mac, at the right on Windows. A low one
-// is no higher than it must be where the buttons are not over it.
+// is no higher than it must be where the buttons are not over it. The others
+// have the app's name at the left, and content in the middle.
 func titleBar(low bool, content func()) {
 	bar := ui.Current().TitleBar()
 	ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
@@ -22,8 +26,24 @@ func titleBar(low bool, content func()) {
 		if low && b.Right == 0 {
 			height = 20
 		}
-		return s.Of(s.Width(s.Fill), s.Height(height), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 80))
-	})).Children(content)
+		return s.Of(s.Width(s.Fill), s.Height(height), s.Shrink(0), s.Align(s.Center), s.Gap(12))
+	})).Children(func() {
+		if low {
+			return
+		}
+		// The sides share the room left, so that content is in the middle, and a
+		// long one is cut off before the name.
+		ui.Row().Style(s.Grow(1), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Image(appIcon).Style(s.Width(22), s.Height(22), s.Shrink(0), s.Dynamic(func() s.Attr {
+				b := bar.Get()
+				// Clear of the buttons, less the stage's side and the icon's empty edge.
+				return s.Margin(0, 0, 0, max(0, b.Left+b.ControlsLeft-28)-2)
+			}))
+			ui.Text("Instamark").Style(heading(13), muted, s.Shrink(0), s.MaxLines(1))
+		})
+		content()
+		ui.Box().Style(s.Grow(1))
+	})
 }
 
 // screen shows the video in the middle of the stage, with the watermark.

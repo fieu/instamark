@@ -214,7 +214,7 @@ Headings are in Montserrat at weight 600, through `heading(size)` in `theme.go`.
 
 - **`heading-lg`:** "Drop videos here" on the empty screen, and "Instamark needs ffmpeg".
 - **`heading-md`:** the title once the videos are saved.
-- **`heading-sm`:** the groups of the panel: Watermark, Placement and Export.
+- **`heading-sm`:** the groups of the panel: Watermark, Placement and Export. Also the app's name in the title bar, muted, as the one use of Montserrat that is not a heading.
 - **`body`, `body-mac`:** text without a size of its own. MyGo makes it 14 on Windows and 13 on macOS, so leave the size out. The `Style` fold's title is 13 on both.
 - **`button-main`:** the main button, semibold and in the body's size.
 - **`notice`:** problems, in `danger`.
@@ -225,7 +225,7 @@ The other fonts in `internal/watermark/fonts/` are for watermarks. In the interf
 
 ## Layout
 
-The window opens at 940 × 780 and goes down to 720 × 600. The stage takes the width that the panel leaves, and a line of 1 separates the two. The title bar is part of the window: each column starts with `titleBar`, 44 high, or 20 for the panel's on macOS, where the window's own buttons are not over it.
+The window opens at 940 × 780 and goes down to 720 × 600. The stage takes the width that the panel leaves, and a line of 1 separates the two. The title bar is part of the window: each column starts with `titleBar`, 44 high, or 20 for the panel's on macOS, where the window's own buttons are not over it. Over the stage it has the icon at 22 and the app's name at the left, clear of the buttons on macOS, and the video's name in the middle. A long one is cut off before the app's name.
 
 - **Stage:** `stage-side` on its left and right, 16 below, `stage-gap` between its parts. On the empty screen, and the one asking for ffmpeg, the gap is 14. The video grows into the room left.
 - **Panel:** `panel-width` wide, with `panel-side` on its left and right. Groups are `section` apart with a rule between them, and the controls in one are `group` apart. In a low window the controls scroll, and the main button stays in view.
@@ -290,7 +290,7 @@ A row comes in from 8 below while it fades in, and only fades as it leaves. The 
 - Do take colors from `s.Palette`, and reuse `small`, `quiet`, `danger`, `heading` and `primary` before writing a new style.
 - Do give every control a label for screen readers, and keep the focus ring.
 - Do pair `danger` and `success` with words.
-- Don't set interface text in a watermark font other than Montserrat, nor use Montserrat for anything but headings.
+- Don't set interface text in a watermark font other than Montserrat, nor use Montserrat for anything but headings and the app's name.
 - Don't put panels, cards or shadows on the stage. It holds the video, the timeline, the list and the credit line.
 - Don't add another control to the panel in plain sight if it is seldom changed. Put it in a fold, and in the fold's summary.
 - Don't animate what the user did not change.
