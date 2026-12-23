@@ -19,7 +19,7 @@ const testSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><r
 // settle runs frames until the work under way has shown its result.
 func settle(t *testing.T, a *app, tt *ui.Tester) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); a.phase.Peek() == opening || a.phase.Peek() == exporting || a.inspecting; {
+	for deadline := time.Now().Add(30 * time.Second); a.phase.Peek() == opening || a.phase.Peek() == exporting || a.scanning.Peek() || a.inspecting; {
 		if time.Now().After(deadline) {
 			t.Fatal("still busy")
 		}

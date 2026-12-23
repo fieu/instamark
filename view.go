@@ -82,6 +82,7 @@ type app struct {
 	frame     *ui.Signal[*image.RGBA] // its frame there, once read
 	remaining *ui.Signal[string]      // the time an export still takes, or ""
 	retry     *ui.Signal[bool]        // whether ffmpeg is still to be found
+	scanning  *ui.Signal[bool]        // whether folders are being read for videos
 
 	kind                  *ui.Signal[int]
 	text                  *ui.Signal[string]
@@ -114,6 +115,8 @@ type app struct {
 	ffmpeg string // its path, once found
 	cancel context.CancelFunc
 	jobs   sync.WaitGroup
+
+	stopScan context.CancelFunc // of scanning
 
 	inspecting bool            // the details of a video are being read
 	seeking    bool            // a frame is being read
@@ -148,6 +151,7 @@ func newApp() *app {
 		frame:      ui.NewSignal[*image.RGBA](nil),
 		remaining:  ui.NewSignal(""),
 		retry:      ui.NewSignal(false),
+		scanning:   ui.NewSignal(false),
 		kind:       ui.NewSignal(textMark),
 		text:       ui.NewSignal(""),
 		font:       ui.NewSignal(fonts[0].name),
@@ -170,6 +174,7 @@ func newApp() *app {
 		folder:     ui.NewSignal(""),
 		lastFolder: ui.NewSignal(""),
 		cancel:     func() {},
+		stopScan:   func() {},
 		play:       func(sound) {},
 		reveal:     func([]string) error { return nil },
 		copyFile:   func(string) error { return nil },
@@ -245,12 +250,12 @@ func (a *app) work() mygo.ProgressBar {
 }
 
 func (a *app) busy() bool {
-	p := a.phase.Get()
-	return p == opening || p == exporting
+	p, scanning := a.phase.Get(), a.scanning.Get()
+	return p == opening || p == exporting || scanning
 }
 
-// drop takes files dropped on the window: an image is the watermark, anything
-// else a video.
+// drop takes files dropped on the window: an image is the watermark, a folder
+// has videos in it, anything else is a video.
 func (a *app) drop(files []string) {
 	if a.busy() {
 		return
@@ -258,18 +263,25 @@ func (a *app) drop(files []string) {
 	a.problem.Set("")
 	var logos, videos []string
 	for _, path := range files {
-		if slices.Contains(logoTypes, strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")) {
+		if ofType(path, logoTypes) && !isFolder(path) {
 			logos = append(logos, path)
 		} else {
 			videos = append(videos, path)
 		}
 	}
+	openLogo := func() {
+		if len(logos) > 0 {
+			a.openLogo(logos[0])
+		}
+	}
+	if slices.ContainsFunc(videos, isFolder) {
+		a.addFrom(videos, openLogo)
+		return
+	}
 	if len(videos) > 0 {
 		a.add(videos)
 	}
-	if len(logos) > 0 {
-		a.openLogo(logos[0])
-	}
+	openLogo()
 }
 
 func (a *app) openLogo(path string) {
@@ -313,7 +325,7 @@ func (a *app) choose(title, kind string, multiple bool, open func([]string), ext
 }
 
 func (a *app) chooseVideos() {
-	a.choose("Choose videos", "Videos", true, a.add, "mp4", "mov", "m4v", "mkv", "webm", "avi", "mpg", "mpeg", "ts", "mts", "wmv", "flv", "3gp")
+	a.choose("Choose videos", "Videos", true, a.add, videoTypes...)
 }
 
 func (a *app) chooseLogo() {
@@ -605,6 +617,14 @@ func menu(name string, value *ui.Signal[string], choices []choice, tip string) {
 }
 
 func (a *app) footer() {
+	if a.scanning.Get() {
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text(a.activity).Style(small)
+			ui.ProgressBar(a.progress).Label("Looking for videos")
+			ui.Button("Cancel").OnClick(a.endScan)
+		})
+		return
+	}
 	switch a.phase.Get() {
 	case exporting:
 		ui.Column().Style(s.Gap(10)).Children(func() {

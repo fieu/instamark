@@ -113,6 +113,7 @@ func (a *app) readable(it *item) *item {
 // reset forgets the videos.
 func (a *app) reset() {
 	a.forgetUndo()
+	a.endScan()
 	a.cancel()
 	a.problem.Set("")
 	a.retry.Set(false)
@@ -259,7 +260,7 @@ func newRun(queue []*item) *run {
 // export watermarks the videos not done yet, one after the other: ffmpeg
 // already uses the whole processor for each.
 func (a *app) export() {
-	if a.video.Peek() == nil {
+	if a.video.Peek() == nil || a.scanning.Peek() {
 		return
 	}
 	if a.mark.Peek() == nil {
