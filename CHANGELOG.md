@@ -10,3 +10,4 @@ its version number.
 - The Windows app to run without installing now comes as a `.zip`, so that it can
   update itself too.
 - Closing the app during an export asks first.
+- Exports with a file size limit no longer fail with the newest ffmpeg builds.

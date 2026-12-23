@@ -249,8 +249,9 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 	}
 	defer os.RemoveAll(logs)
 	// The chips hit a size less well, and look worse at a small one.
+	// The pass is the video's only: newer ffmpegs look for a log of the sound too.
 	pass := func(n int, bits int64) []string {
-		return []string{"-c:v", "libx264", "-preset", inSoftware[3], "-pix_fmt", "yuv420p", "-b:v", strconv.FormatInt(bits, 10), "-pass", strconv.Itoa(n), "-passlogfile", filepath.Join(logs, "pass")}
+		return []string{"-c:v", "libx264", "-preset", inSoftware[3], "-pix_fmt", "yuv420p", "-b:v", strconv.FormatInt(bits, 10), "-pass:v", strconv.Itoa(n), "-passlogfile", filepath.Join(logs, "pass")}
 	}
 	middle := start + (1-start)*0.4
 	if err := run(filter, start, middle, "-", append(pass(1, f.video), "-an", "-f", "null")...); err != nil {
