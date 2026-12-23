@@ -78,3 +78,8 @@ under the GPL. To test the download and an export with it:
 ```sh
 INSTAMARK_DOWNLOAD=1 go test -run RealDownload .
 ```
+
+## License
+
+Instamark is under the [MIT license](LICENSE). The fonts, sounds, heart icon and
+ffmpeg have their own, as described above.
