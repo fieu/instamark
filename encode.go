@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,11 +74,12 @@ func valid(choices []choice, value, fallback string) string {
 type encoding struct {
 	limit int64  // the most bytes the file may have, or 0
 	speed string // of speeds
+	part  trim   // of the video to keep
 }
 
 func newEncoding(limit, speed string) encoding {
 	mb, _ := strconv.ParseInt(limit, 10, 64)
-	return encoding{mb * 1_000_000, speed}
+	return encoding{limit: mb * 1_000_000, speed: speed}
 }
 
 // fit is what a video is reduced to for a limit.
@@ -94,10 +96,10 @@ const (
 	leastSide    = 240     // pixels
 )
 
-// fitIn finds the bitrates that fill limit, and the largest picture that is
-// sharp at them. ok is false for a video too long.
-func (v *video) fitIn(limit int64) (f fit, ok bool) {
-	seconds := v.duration.Seconds()
+// fitIn finds the bitrates that fill limit with length of the video, and the
+// largest picture that is sharp at them. ok is false for a length too long.
+func (v *video) fitIn(limit int64, length time.Duration) (f fit, ok bool) {
+	seconds := length.Seconds()
 	// The container describes each frame, and each piece of sound.
 	overhead := 3000 + seconds*(v.fps*10+47*8)
 	total := (float64(limit)*0.985 - overhead) * 8 / seconds
@@ -119,10 +121,10 @@ func (v *video) fitIn(limit int64) (f fit, ok bool) {
 	return f, true
 }
 
-// export writes the video with mark over it at a point into the folder dir, or
-// next to the original for "", and returns the new file's path. progress gets 0
-// to 1, or -1 when the length is unknown. Nothing is left behind if it fails or
-// ctx is canceled.
+// export writes the video, or the part of it that enc keeps, with mark over it
+// at a point into the folder dir, or next to the original for "", and returns
+// the new file's path. progress gets 0 to 1, or -1 when the length is unknown.
+// Nothing is left behind if it fails or ctx is canceled.
 //
 // An HDR video stays one, unless it has to fit a limit: such files go to sites
 // that want ordinary ones.
@@ -166,13 +168,15 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 	// run encodes to output with args, whose progress goes from one fraction of the
 	// whole to another. What is shown never goes back, as ffmpeg's does a little
 	// at times, and a pass done again would.
-	shown := 0.0
+	shown, length := 0.0, enc.part.length(v.duration)
+	seek, stop := enc.part.args()
+	tags = append(tags, stop...)
 	run := func(filter string, from, to float64, output string, args ...string) error {
-		args = append([]string{"-i", v.path, "-f", "png_pipe", "-i", "pipe:0",
-			"-filter_complex", filter + "[out]", "-map", "[out]"}, append(args, append(tags, output)...)...)
+		args = append(append(slices.Clone(seek), "-i", v.path, "-f", "png_pipe", "-i", "pipe:0",
+			"-filter_complex", filter+"[out]", "-map", "[out]"), append(args, append(tags, output)...)...)
 		_, err := runFFmpeg(ctx, ffmpeg, markPNG.Bytes(), func(at time.Duration) {
-			if v.duration > 0 {
-				shown = max(shown, from+(to-from)*min(1, max(0, float64(at)/float64(v.duration))))
+			if length > 0 {
+				shown = max(shown, from+(to-from)*min(1, max(0, float64(at)/float64(length))))
 				progress(shown)
 			}
 		}, args...)
@@ -202,9 +206,10 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 		if v.duration, err = runFFmpeg(ctx, ffmpeg, nil, func(time.Duration) {}, "-i", v.path, "-map", "0:V:0", "-c", "copy", "-f", "null", "-"); err != nil {
 			return "", err
 		}
+		length = enc.part.length(v.duration)
 	}
 	tooLong := fmt.Errorf("“%s” is too long to fit in %d MB. Choose a larger file size.", filepath.Base(v.path), enc.limit/1_000_000)
-	f, ok := v.fitIn(enc.limit)
+	f, ok := v.fitIn(enc.limit, length)
 	if !ok {
 		return "", tooLong
 	}
@@ -261,7 +266,7 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 			return publish(tmp.Name(), dir, v.path)
 		}
 		// x264 misses at times, in short videos above all.
-		over := float64(size-enc.limit) * 8 / v.duration.Seconds()
+		over := float64(size-enc.limit) * 8 / length.Seconds()
 		bits = min(int64(float64(bits)*0.95), bits-int64(over*1.1))
 		if bits < leastBitrate/4 {
 			break
@@ -271,7 +276,8 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA
 }
 
 // runFFmpeg runs ffmpeg with input, and returns the time it wrote up to, which
-// it reports on the way.
+// it reports on the way. Writing no picture at all is an error, though not to
+// ffmpeg: a part of a video may lie where only its sound goes on.
 func runFFmpeg(ctx context.Context, ffmpeg string, input []byte, progress func(time.Duration), args ...string) (time.Duration, error) {
 	cmd := command(ctx, ffmpeg, append([]string{"-hide_banner", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1"}, args...)...)
 	var log bytes.Buffer
@@ -284,7 +290,11 @@ func runFFmpeg(ctx context.Context, ffmpeg string, input []byte, progress func(t
 		return 0, err
 	}
 	var at time.Duration
+	frames := ""
 	for lines := bufio.NewScanner(stdout); lines.Scan(); {
+		if n, ok := strings.CutPrefix(lines.Text(), "frame="); ok {
+			frames = n
+		}
 		us, ok := strings.CutPrefix(lines.Text(), "out_time_us=")
 		if n, err := strconv.ParseInt(us, 10, 64); ok && err == nil {
 			at = time.Duration(n) * time.Microsecond
@@ -296,6 +306,9 @@ func runFFmpeg(ctx context.Context, ffmpeg string, input []byte, progress func(t
 			return 0, ctx.Err()
 		}
 		return 0, errors.New("Could not export the video: " + lastLine(log.String(), err))
+	}
+	if frames == "0" {
+		return 0, errors.New("Could not export the video: there is no picture in the part to keep.")
 	}
 	return at, nil
 }

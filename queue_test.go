@@ -341,6 +341,10 @@ func TestRun(t *testing.T) {
 	if r := newRun(queue); !slices.Equal(r.lengths, []float64{10, 20, 30}) || r.total != 60 {
 		t.Errorf("counts %v of %v", r.lengths, r.total)
 	}
+	queue[2].trim.Set(trim{5 * time.Second, 11 * time.Second})
+	if r := newRun(queue); !slices.Equal(r.lengths, []float64{10, 8, 6}) || r.total != 24 {
+		t.Errorf("counts %v of %v with one trimmed", r.lengths, r.total)
+	}
 	if r := newRun([]*item{newItem("a.mp4"), newItem("b.mp4")}); r.total != 2 {
 		t.Errorf("unknown lengths count %v", r.lengths)
 	}

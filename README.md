@@ -30,6 +30,10 @@ a name are in `watermarks.json` beside it.
 and the arrow keys nudge the watermark once the preview is clicked, ten times as
 far with Shift. On Windows it is Ctrl instead of ⌘.
 
+A video can be trimmed: move along its timeline and set the start and the end
+there, with the buttons or the I and O keys. Each video in the list has its own
+trim, which lasts until the app closes (`trim.go`).
+
 Exports are H.264 and AAC in an `.mp4`, named `<video>-instamark.mp4`. HDR videos
 (HLG and PQ) stay HDR, as 10-bit HEVC. With a file size limit, or an ffmpeg
 without `libx265`, they become ordinary H.264 ones (`hdr.go`). Dolby Vision's

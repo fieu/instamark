@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // hdrClip makes an HDR video of a color.
@@ -46,6 +47,9 @@ func TestHDR(t *testing.T) {
 			{"chip", encoding{speed: onChip}, true},
 			{"no chip", encoding{speed: "superfast"}, true}, // what stands in for one
 			{"limited", encoding{speed: defaultSpeed, limit: 10_000_000}, false},
+			{"trimmed", encoding{speed: defaultSpeed, part: trim{500 * time.Millisecond, 1500 * time.Millisecond}}, true},
+			{"trimmed, on the chip", encoding{speed: onChip, part: trim{500 * time.Millisecond, 1500 * time.Millisecond}}, true},
+			{"trimmed and limited", encoding{speed: defaultSpeed, limit: 10_000_000, part: trim{500 * time.Millisecond, 1500 * time.Millisecond}}, false},
 		} {
 			t.Run(transfer+" "+tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -67,6 +71,13 @@ func TestHDR(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				want := 2 * time.Second
+				if tt.enc.part != (trim{}) {
+					want = time.Second
+				}
+				if d := got.duration - want; d.Abs() > 80*time.Millisecond {
+					t.Errorf("lasts %v, want %v", got.duration, want)
+				}
 				if (got.transfer == transfer) != tt.hdr {
 					t.Errorf("exported as %q", got.transfer)
 				}
@@ -79,11 +90,11 @@ func TestHDR(t *testing.T) {
 					t.Errorf("the video is %v, want %v", c, blue)
 				}
 				info, _ := exec.Command(ffmpeg, "-hide_banner", "-i", out).CombinedOutput()
-				want := []string{"Video: h264", "yuv420p(tv, bt709"}
+				tags := []string{"Video: h264", "yuv420p(tv, bt709"}
 				if tt.hdr {
-					want = []string{"hvc1", "yuv420p10le(tv, bt2020nc/bt2020/" + transfer}
+					tags = []string{"hvc1", "yuv420p10le(tv, bt2020nc/bt2020/" + transfer}
 				}
-				for _, s := range want {
+				for _, s := range tags {
 					if !strings.Contains(string(info), s) {
 						t.Errorf("no %q in %s", s, info)
 					}

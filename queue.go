@@ -32,6 +32,7 @@ type item struct {
 	details  *ui.Signal[*details] // nil until they are read
 	progress *ui.Signal[float64]  // of its export, negative when unknown
 	problem  *ui.Signal[string]   // why it failed or is unreadable
+	trim     *ui.Signal[trim]     // the part of it to keep
 	out      string               // the file it was exported to
 }
 
@@ -51,6 +52,7 @@ func newItem(path string) *item {
 		details:  ui.NewSignal[*details](nil),
 		progress: ui.NewSignal(-1.0),
 		problem:  ui.NewSignal(""),
+		trim:     ui.NewSignal(trim{}),
 	}
 }
 
@@ -230,15 +232,15 @@ type run struct {
 	started time.Time
 }
 
-// newRun counts each video by its length, and one whose length is not known as
-// the average.
+// newRun counts each video by the length to keep of it, and one whose length is
+// not known as the average.
 func newRun(queue []*item) *run {
 	r := &run{queue: queue, started: time.Now()}
 	known := 0
 	for _, it := range queue {
 		length := 0.0
 		if d := it.details.Peek(); d != nil && d.duration > 0 {
-			length = d.duration.Seconds()
+			length = it.trim.Peek().length(d.duration).Seconds()
 			known++
 		}
 		r.lengths = append(r.lengths, length)
@@ -347,6 +349,7 @@ func (a *app) exportNext(r *run, i int) {
 		}
 		it.describe(v)
 		enc := newEncoding(a.limit.Peek(), a.speed.Peek())
+		enc.part = it.trim.Peek()
 		img, at := a.mark.Peek().over(v.size, 1, a.peekPlacement())
 		a.start(func(ctx context.Context) (string, error) {
 			return v.export(ctx, ffmpeg, dir, img, at, enc, a.onMain(ctx, progress))
@@ -456,7 +459,12 @@ func (a *app) stopWork() {
 // changed notes that the videos done are not as they would be made now.
 func (a *app) changed() {
 	a.edition++
-	for _, it := range a.items.Peek() {
+	a.redo(a.items.Peek()...)
+}
+
+// redo makes videos ready to export again.
+func (a *app) redo(items ...*item) {
+	for _, it := range items {
 		if it.state.Peek() != unreadable {
 			it.state.Set(waiting)
 		}

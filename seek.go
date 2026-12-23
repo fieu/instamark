@@ -81,16 +81,22 @@ func (a *app) seek() {
 	})
 }
 
-// timeline seeks through the video shown.
+// timeline seeks through the video shown, and trims it.
 func (a *app) timeline() {
 	ui.DynamicOn(a.video.Get, func(v *video) {
 		if v == nil || v.duration == 0 {
 			return
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Shrink(0)).Disabled(a.busy).Children(func() {
-			ui.Text(func() string { return clock(a.at.Get()) }).Style(small)
-			ui.Slider(a.at, 0, v.duration.Seconds()).Label("Time").Style(s.Grow(1), s.MinWidth(0))
-			ui.Text(clock(v.duration.Seconds())).Style(small)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(4), s.Shrink(0)).Disabled(a.busy).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return clock(a.at.Get()) }).Style(small)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					ui.Slider(a.at, 0, v.duration.Seconds()).Label("Time").Style(s.Width(s.Fill))
+					a.keptBar(v.duration)
+				})
+				ui.Text(clock(v.duration.Seconds())).Style(small)
+			})
+			a.trimControls(v.duration)
 		})
 	})
 }

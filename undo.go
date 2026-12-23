@@ -104,6 +104,8 @@ func (a *app) shortcuts() {
 		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyZ, a.undoLast)
+	ui.Shortcut(0, ui.KeyI, a.trimStart)
+	ui.Shortcut(0, ui.KeyO, a.trimEnd)
 }
 
 // withKey is a tooltip that tells a shortcut too.

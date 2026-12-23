@@ -28,7 +28,7 @@ func TestFitIn(t *testing.T) {
 		{"small already", video{size: image.Pt(200, 100), fps: 30, duration: 10 * time.Minute}, 10e6, true, 200, 100, 30, 70_000},
 		{"an hour", video{size: image.Pt(1920, 1080), fps: 30, duration: time.Hour}, 10e6, false, 0, 0, 0, 0},
 	} {
-		f, ok := tt.v.fitIn(tt.limit)
+		f, ok := tt.v.fitIn(tt.limit, tt.v.duration)
 		if ok != tt.ok || max(f.size.X-tt.w, tt.w-f.size.X, f.size.Y-tt.h, tt.h-f.size.Y) > 40 || f.size.X%2+f.size.Y%2 != 0 || f.fps != tt.fps || f.video < tt.minimum {
 			t.Errorf("%s: %+v, %v", tt.name, f, ok)
 		}
@@ -47,13 +47,15 @@ func TestExportLimit(t *testing.T) {
 		name, file, speed string
 		args              []string
 		limit, least      int64
+		part              trim
 	}{
-		{"fastest", "a.mp4", "superfast", noisy, 1_000_000, 850_000},
-		{"slowest", "a.mp4", "slow", noisy, 1_000_000, 850_000},
-		{"tight", "a.mp4", "medium", noisy, 200_000, 150_000},
-		{"roomy", "a.mp4", "veryfast", noisy, 12_000_000, 9_000_000}, // tries the usual quality first
-		{"fits as it is", "a.mp4", "medium", calm, 10_000_000, 1000},
-		{"no length", "a.mkv", "medium", raw, 150_000, 90_000},
+		{"fastest", "a.mp4", "superfast", noisy, 1_000_000, 850_000, trim{}},
+		{"slowest", "a.mp4", "slow", noisy, 1_000_000, 850_000, trim{}},
+		{"tight", "a.mp4", "medium", noisy, 200_000, 150_000, trim{}},
+		{"roomy", "a.mp4", "veryfast", noisy, 12_000_000, 9_000_000, trim{}}, // tries the usual quality first
+		{"fits as it is", "a.mp4", "medium", calm, 10_000_000, 1000, trim{}},
+		{"no length", "a.mkv", "medium", raw, 150_000, 90_000, trim{}},
+		{"trimmed", "a.mp4", "medium", noisy, 1_000_000, 850_000, trim{time.Second, 7 * time.Second}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -69,7 +71,7 @@ func TestExportLimit(t *testing.T) {
 			mark := image.NewRGBA(image.Rectangle{Max: v.size.Div(4)})
 			draw.Draw(mark, mark.Rect, image.NewUniform(orange), image.Point{}, draw.Src)
 			last := -1.0
-			out, err := v.export(t.Context(), ffmpeg, "", mark, v.size.Div(4).Div(2).Mul(2), encoding{tt.limit, tt.speed}, func(p float64) {
+			out, err := v.export(t.Context(), ffmpeg, "", mark, v.size.Div(4).Div(2).Mul(2), encoding{limit: tt.limit, speed: tt.speed, part: tt.part}, func(p float64) {
 				if p < last {
 					t.Errorf("progress went from %v to %v", last, p)
 				}
@@ -87,8 +89,12 @@ func TestExportLimit(t *testing.T) {
 			if info.Size() > tt.limit || info.Size() < tt.least {
 				t.Errorf("%d bytes, for a limit of %d", info.Size(), tt.limit)
 			}
-			if d := got.duration - v.duration; d.Abs() > 150*time.Millisecond || got.duration == 0 {
-				t.Errorf("lasts %v, was %v", got.duration, v.duration)
+			want := v.duration
+			if tt.name == "trimmed" {
+				want = 6 * time.Second
+			}
+			if d := got.duration - want; d.Abs() > 150*time.Millisecond || got.duration == 0 {
+				t.Errorf("lasts %v, want %v", got.duration, want)
 			}
 			if c := fullFrame(t, ffmpeg, out).At(got.size.X*3/8, got.size.Y*3/8); !near(c, orange, 25) {
 				t.Errorf("the watermark is %v", c)
