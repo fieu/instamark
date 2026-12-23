@@ -53,16 +53,16 @@ func (a *app) haveFFmpeg(path string, err error) {
 func (a *app) missingView() {
 	from, megabytes := ffmpeg.Source()
 	why := "Instamark opens and saves videos with ffmpeg, a free program that does not come with it. It uses a version of its own, even if you have installed ffmpeg yourself."
-	what := fmt.Sprintf("This downloads ffmpeg 9.1 from %s, about %d\u00a0MB.", from, megabytes)
+	what := fmt.Sprintf("This downloads ffmpeg %s from %s, about %d\u00a0MB.", ffmpeg.Version, from, megabytes)
 	ui.Column().Style(fill, s.Padding(0, 28, 16), s.Gap(14), s.Background(s.Hex(stageColor))).Children(func() {
 		titleBar(false, func() {})
 		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), center, s.Gap(16)).Children(func() {
 			ui.Text("Instamark needs ffmpeg").Style(heading(34), s.TextAlign(s.Center)).Role(ui.RoleHeading)
 			ui.Text(why).Style(muted, s.TextAlign(s.Center), s.MaxWidth(480))
 			ui.Text(what).Style(s.TextAlign(s.Center), s.MaxWidth(480))
+			a.problemText(s.TextAlign(s.Center), s.MaxWidth(480))
 			ui.PrimaryButton("Download ffmpeg").Description(why+" "+what).AutoFocus().OnClick(a.downloadFFmpeg).Style(primary, s.Padding(0, 24))
 			a.pendingText()
-			ui.Text(a.problem).Style(danger, s.TextAlign(s.Center), s.MaxWidth(480)).Hidden(func() bool { return a.problem.Get() == "" })
 		})
 		a.credit()
 	})

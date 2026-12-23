@@ -227,7 +227,7 @@ The other fonts in `internal/watermark/fonts/` are for watermarks. In the interf
 
 The window opens at 940 × 780 and goes down to 720 × 600. The stage takes the width that the panel leaves, and a line of 1 separates the two. The title bar is part of the window: each column starts with `titleBar`, 44 high, or 20 for the panel's on macOS, where the window's own buttons are not over it.
 
-- **Stage:** `stage-side` on its left and right, 16 below, `stage-gap` between its parts. On the empty screen the gap is 14. The video grows into the room left.
+- **Stage:** `stage-side` on its left and right, 16 below, `stage-gap` between its parts. On the empty screen, and the one asking for ffmpeg, the gap is 14. The video grows into the room left.
 - **Panel:** `panel-width` wide, with `panel-side` on its left and right. Groups are `section` apart with a rule between them, and the controls in one are `group` apart. In a low window the controls scroll, and the main button stays in view.
 - **Rows of controls:** `row` between the parts. Names of controls are `label-width` wide, so that the controls line up. Sliders are in rows of 26.
 - **Smaller gaps:** `lines` between a name and the line under it, `tight` in the timeline, the credit line and beside a row's ✕, `close` in the list.

@@ -118,20 +118,21 @@ func bar(tt *ui.Tester) (names []string) {
 func TestDroppedBeforeFFmpeg(t *testing.T) {
 	program := mediatest.FFmpeg(t)
 	video := mediatest.Clip(t, program, "a.mp4", "-f", "lavfi", "-i", "testsrc2=d=1:s=320x180", "-pix_fmt", "yuv420p")
-	svg := filepath.Join(t.TempDir(), "logo.svg")
+	older, svg := filepath.Join(t.TempDir(), "older.svg"), filepath.Join(t.TempDir(), "logo.svg")
+	os.WriteFile(older, []byte(testSVG), 0o600)
 	os.WriteFile(svg, []byte(testSVG), 0o600)
 
 	a, tt, _, _ := without(t)
 	end := make(chan bool)
 	a.getFFmpeg = func(context.Context, func(float64)) (string, error) { <-end; return program, nil }
-	tt.DropFiles(onWindow, video)
+	tt.DropFiles(onWindow, video, older)
 	click(t, tt, "Download ffmpeg")
 	tt.DropFiles(onWindow, svg)
 	end <- true
 	until(t, tt, func() bool { return a.phase.Peek() == editing })
 	settle(t, a, tt)
-	if got := listed(a); !slices.Equal(got, []string{video}) || a.logo.Peek() == nil {
-		t.Errorf("listed %q, image %v", got, a.logo.Peek())
+	if got := listed(a); !slices.Equal(got, []string{video}) || a.logo.Peek() == nil || a.logo.Peek().name != "logo.svg" {
+		t.Errorf("listed %q, image %+v", got, a.logo.Peek())
 	}
 }
 

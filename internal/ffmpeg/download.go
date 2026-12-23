@@ -17,6 +17,9 @@ import (
 	"slices"
 )
 
+// Version is the one that Download gets.
+const Version = "9.1"
+
 // build is a zip archive with a static ffmpeg to download.
 type build struct {
 	url, sha256 string
@@ -48,7 +51,7 @@ func cachedAt(cacheDir, version string) string {
 // that works. One installed on the computer is never used, as other versions
 // may take the arguments differently.
 func Find(ctx context.Context, cacheDir string) string {
-	cached := cachedAt(cacheDir, "9.1")
+	cached := cachedAt(cacheDir, Version)
 	out, err := Command(ctx, cached, "-hide_banner", "-encoders").Output()
 	if err != nil || !bytes.Contains(out, []byte(" libx264 ")) {
 		return ""
@@ -64,18 +67,27 @@ func Source() (from string, megabytes int) {
 }
 
 // Download puts ffmpeg in cacheDir and returns its path, reporting progress
-// from 0 to 1.
+// from 0 to 1. One that is there by now, as after canceling late, is used as it is.
 func Download(ctx context.Context, cacheDir string, progress func(float64)) (string, error) {
-	cached := cachedAt(cacheDir, "9.1")
+	if path := Find(ctx, cacheDir); path != "" {
+		return path, nil
+	}
 	b, ok := builds[runtime.GOOS+"/"+runtime.GOARCH]
 	if !ok {
 		return "", errors.New("Instamark has no ffmpeg for this system.")
 	}
-	if err := b.download(ctx, cached, progress); err != nil {
+	if err := b.download(ctx, cachedAt(cacheDir, Version), progress); err != nil {
 		return "", fmt.Errorf("Could not download ffmpeg: %w", err)
 	}
+	path := Find(ctx, cacheDir)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", errors.New("ffmpeg was downloaded but does not run. Something on this computer, such as an antivirus program, may be blocking it.")
+	}
 	os.Remove(cachedAt(cacheDir, "6.1.1")) // which earlier versions downloaded
-	return cached, nil
+	return path, nil
 }
 
 // download puts the program at dst, only once its archive has the hash

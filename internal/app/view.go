@@ -278,11 +278,17 @@ func (a *app) busy() bool {
 	return p == opening || p == exporting || scanning
 }
 
+func isImage(path string) bool { return ofType(path, watermark.ImageTypes) && !isFolder(path) }
+
 // drop takes files dropped on the window: an image is the watermark, a folder
 // has videos in it, anything else is a video.
 func (a *app) drop(files []string) {
 	if a.ffmpeg == "" {
-		a.pending.Set(slices.Concat(a.pending.Peek(), files))
+		kept := a.pending.Peek()
+		if slices.ContainsFunc(files, isImage) { // it replaces the one before, as ever
+			kept = slices.DeleteFunc(slices.Clone(kept), isImage)
+		}
+		a.pending.Set(slices.Concat(kept, files))
 		return
 	}
 	if a.busy() {
@@ -291,7 +297,7 @@ func (a *app) drop(files []string) {
 	a.problem.Set("")
 	var logos, videos []string
 	for _, path := range files {
-		if ofType(path, watermark.ImageTypes) && !isFolder(path) {
+		if isImage(path) {
 			logos = append(logos, path)
 		} else {
 			videos = append(videos, path)
@@ -512,8 +518,8 @@ func (a *app) openingView() {
 	})
 }
 
-func (a *app) problemText() {
-	ui.Text(a.problem).Style(danger).Hidden(func() bool { return a.problem.Get() == "" })
+func (a *app) problemText(more ...s.Attr) {
+	ui.Text(a.problem).Style(danger, s.Of(more...)).Hidden(func() bool { return a.problem.Get() == "" })
 }
 
 func (a *app) editor() {
