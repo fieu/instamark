@@ -109,7 +109,7 @@ func TestCustomLimitRestored(t *testing.T) {
 	} {
 		path := filepath.Join(t.TempDir(), "settings.json")
 		open := func() (*app, *ui.Tester) {
-			a := newApp()
+			a := testApp("ffmpeg")
 			if err := a.loadSettings(path); err != nil {
 				t.Fatal(err)
 			}

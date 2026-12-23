@@ -212,7 +212,7 @@ These are not set by the app, and come from `ui.DarkTheme()` of the MyGo version
 
 Headings are in Montserrat at weight 600, through `heading(size)` in `theme.go`. Everything else is in the system's own interface font, so that the controls feel at home on macOS and Windows.
 
-- **`heading-lg`:** "Drop videos here" on the empty screen.
+- **`heading-lg`:** "Drop videos here" on the empty screen, and "Instamark needs ffmpeg".
 - **`heading-md`:** the title once the videos are saved.
 - **`heading-sm`:** the groups of the panel: Watermark, Placement and Export.
 - **`body`, `body-mac`:** text without a size of its own. MyGo makes it 14 on Windows and 13 on macOS, so leave the size out. The `Style` fold's title is 13 on both.
@@ -227,7 +227,7 @@ The other fonts in `internal/watermark/fonts/` are for watermarks. In the interf
 
 The window opens at 940 × 780 and goes down to 720 × 600. The stage takes the width that the panel leaves, and a line of 1 separates the two. The title bar is part of the window: each column starts with `titleBar`, 44 high, or 20 for the panel's on macOS, where the window's own buttons are not over it.
 
-- **Stage:** `stage-side` on its left and right, 16 below, `stage-gap` between its parts. On the empty screen the gap is 14. The video grows into the room left.
+- **Stage:** `stage-side` on its left and right, 16 below, `stage-gap` between its parts. On the empty screen, and the one asking for ffmpeg, the gap is 14. The video grows into the room left.
 - **Panel:** `panel-width` wide, with `panel-side` on its left and right. Groups are `section` apart with a rule between them, and the controls in one are `group` apart. In a low window the controls scroll, and the main button stays in view.
 - **Rows of controls:** `row` between the parts. Names of controls are `label-width` wide, so that the controls line up. Sliders are in rows of 26.
 - **Smaller gaps:** `lines` between a name and the line under it, `tight` in the timeline, the credit line and beside a row's ✕, `close` in the list.
@@ -270,7 +270,7 @@ A row comes in from 8 below while it fades in, and only fades as it leaves. The 
 
 ## Components
 
-- **Main button:** `primary` in `theme.go`, on a `ui.PrimaryButton`. There is one on a screen, for the next step: "Choose Videos…", "Add Watermark" or "Show in Folder". Its fill is a gradient from top to bottom, `#ffbd5c` to `#ee9a27`, and `#ffcb7d` to `#f8a838` when hovered. Pressed, it shrinks. The format has no gradients, so its tokens leave the fill out.
+- **Main button:** `primary` in `theme.go`, on a `ui.PrimaryButton`. There is one on a screen, for the next step: "Download ffmpeg", "Choose Videos…", "Add Watermark" or "Show in Folder". Its fill is a gradient from top to bottom, `#ffbd5c` to `#ee9a27`, and `#ffcb7d` to `#f8a838` when hovered. Pressed, it shrinks. The format has no gradients, so its tokens leave the fill out.
 - **Primary button:** `ui.PrimaryButton` as it is, flat amber, for confirming something small, as the name of a saved watermark.
 - **Button:** `ui.Button` as it is, with a `border` outline. Compact ones are 26 high with `small` text, and those under the main button of the finished screen are 34.
 - **Quiet button:** `quiet` in `view.go`, for what is there but seldom needed, as Clear, Reset and ✕. It has neither fill nor outline until it is hovered. With only ✕ it is 28 wide.

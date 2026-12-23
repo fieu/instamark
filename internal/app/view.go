@@ -26,7 +26,8 @@ import (
 type phase int
 
 const (
-	empty phase = iota // no video
+	empty   phase = iota // no video
+	missing              // no ffmpeg, so nothing can be done
 	opening
 	editing
 	exporting
@@ -79,7 +80,7 @@ type app struct {
 	at        *ui.Signal[float64]      // the time to show of it, in seconds
 	frame     *ui.Signal[*image.RGBA]  // its frame there, once read
 	remaining *ui.Signal[string]       // the time an export still takes, or ""
-	retry     *ui.Signal[bool]         // whether ffmpeg is still to be found
+	pending   *ui.Signal[[]string]     // files dropped before ffmpeg was there
 	scanning  *ui.Signal[bool]         // whether folders are being read for videos
 
 	kind                  *ui.Signal[int]
@@ -123,7 +124,8 @@ type app struct {
 	life       context.Context // until stop
 	end        context.CancelFunc
 
-	findFFmpeg func(ctx context.Context, progress func(float64)) (string, error)
+	findFFmpeg func(ctx context.Context) (string, error) // "" when it is still to be downloaded
+	getFFmpeg  func(ctx context.Context, progress func(float64)) (string, error)
 
 	// What reaches the user outside the window. Run sets them; by default
 	// they do nothing.
@@ -153,7 +155,7 @@ func newApp() *app {
 		at:          ui.NewSignal(0.0),
 		frame:       ui.NewSignal[*image.RGBA](nil),
 		remaining:   ui.NewSignal(""),
-		retry:       ui.NewSignal(false),
+		pending:     ui.NewSignalFunc[[]string](nil, nil),
 		scanning:    ui.NewSignal(false),
 		kind:        ui.NewSignal(textMark),
 		text:        ui.NewSignal(""),
@@ -189,12 +191,19 @@ func newApp() *app {
 		showWork:    func(mygo.ProgressBar) {},
 		checkUpdate: func() {},
 		askToStop:   func() bool { return true },
-		findFFmpeg: func(ctx context.Context, progress func(float64)) (string, error) {
+		findFFmpeg: func(ctx context.Context) (string, error) {
 			cache, err := mygo.App.Path(mygo.PathCache)
 			if err != nil {
 				return "", err
 			}
-			return ffmpeg.Find(ctx, cache, progress)
+			return ffmpeg.Find(ctx, cache), nil
+		},
+		getFFmpeg: func(ctx context.Context, progress func(float64)) (string, error) {
+			cache, err := mygo.App.Path(mygo.PathCache)
+			if err != nil {
+				return "", err
+			}
+			return ffmpeg.Download(ctx, cache, progress)
 		},
 	}
 }
@@ -269,16 +278,26 @@ func (a *app) busy() bool {
 	return p == opening || p == exporting || scanning
 }
 
+func isImage(path string) bool { return ofType(path, watermark.ImageTypes) && !isFolder(path) }
+
 // drop takes files dropped on the window: an image is the watermark, a folder
 // has videos in it, anything else is a video.
 func (a *app) drop(files []string) {
+	if a.ffmpeg == "" {
+		kept := a.pending.Peek()
+		if slices.ContainsFunc(files, isImage) { // it replaces the one before, as ever
+			kept = slices.DeleteFunc(slices.Clone(kept), isImage)
+		}
+		a.pending.Set(slices.Concat(kept, files))
+		return
+	}
 	if a.busy() {
 		return
 	}
 	a.problem.Set("")
 	var logos, videos []string
 	for _, path := range files {
-		if ofType(path, watermark.ImageTypes) && !isFolder(path) {
+		if isImage(path) {
 			logos = append(logos, path)
 		} else {
 			videos = append(videos, path)
@@ -340,7 +359,7 @@ func (a *app) choose(title, kind string, multiple bool, open func([]string), ext
 }
 
 func (a *app) chooseVideos() {
-	a.choose("Choose videos", "Videos", true, a.add, videoTypes...)
+	a.choose("Choose videos", "Videos", true, a.drop, videoTypes...)
 }
 
 func (a *app) chooseLogo() {
@@ -417,12 +436,14 @@ func (a *app) view() {
 	ui.Watch(a.at.Get, func(float64, float64) { a.seek() })
 	ui.Watch(a.work, func(now, _ mygo.ProgressBar) { a.showWork(now) })
 
+	a.lookForFFmpeg()
+
 	over := ui.NewSignal(false)
 	ui.Box().Style(fill, s.Background(s.Palette.Background)).OnFileDrop(a.drop).OnFileDragOver(over.Set).Children(func() {
 		// The editor stays as it is while the phase or the video changes.
 		ui.DynamicOn(func() phase {
 			switch p := a.phase.Get(); p {
-			case empty, opening:
+			case empty, missing, opening:
 				return p
 			}
 			return editing
@@ -430,6 +451,8 @@ func (a *app) view() {
 			switch p {
 			case empty:
 				a.emptyView(over)
+			case missing:
+				a.missingView()
 			case opening:
 				a.openingView()
 			default:
@@ -454,8 +477,6 @@ func (a *app) emptyView(over *ui.Signal[bool]) {
 			ui.PrimaryButton("Choose Videos…").Tooltip(withKey("Choose videos", ui.Cmd, ui.KeyO)).OnClick(a.chooseVideos).Style(primary, s.Padding(0, 24))
 			a.nextMark()
 			a.problemText()
-			ui.Button("Try Again").OnClick(func() { a.show(a.items.Peek()[0]) }).
-				Hidden(func() bool { return !a.retry.Get() })
 		})
 		a.credit()
 	})
@@ -491,13 +512,14 @@ func (a *app) nextMark() {
 func (a *app) openingView() {
 	ui.Column().DragWindow().Style(fill, center, s.Gap(16), s.Background(s.Hex(stageColor))).Children(func() {
 		ui.Text(a.activity)
-		ui.ProgressBar(a.progress).Label("Opening").Style(s.Width(280))
+		ui.ProgressBar(a.progress).Label(a.activity).Style(s.Width(280))
+		a.pendingText()
 		ui.Button("Cancel").OnClick(a.stopWork)
 	})
 }
 
-func (a *app) problemText() {
-	ui.Text(a.problem).Style(danger).Hidden(func() bool { return a.problem.Get() == "" })
+func (a *app) problemText(more ...s.Attr) {
+	ui.Text(a.problem).Style(danger, s.Of(more...)).Hidden(func() bool { return a.problem.Get() == "" })
 }
 
 func (a *app) editor() {

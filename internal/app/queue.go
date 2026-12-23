@@ -120,7 +120,6 @@ func (a *app) reset() {
 	a.endScan()
 	a.cancel()
 	a.problem.Set("")
-	a.retry.Set(false)
 	a.items.Set(nil)
 	a.video.Set(nil)
 	a.phase.Set(empty)
@@ -128,38 +127,15 @@ func (a *app) reset() {
 
 // show opens a video for the preview, or the next one if it does not open.
 func (a *app) show(it *item) {
-	a.retry.Set(false)
 	if a.video.Peek() == nil {
 		a.phase.Set(opening)
 		a.activity.Set("Opening video…")
 		a.progress.Set(-1)
 	}
-	known := a.ffmpeg
-	type opened struct {
-		ffmpeg string
-		video  *video.Video
-	}
-	a.start(func(ctx context.Context) (o opened, err error) {
-		o.ffmpeg = known
-		if known == "" {
-			o.ffmpeg, err = a.findFFmpeg(ctx, a.onMain(ctx, func(p float64) {
-				a.activity.Set("Downloading ffmpeg, needed only once…")
-				a.progress.Set(p)
-			}))
-			if err != nil {
-				return o, err
-			}
-		}
-		o.video, err = video.Open(ctx, o.ffmpeg, it.path)
-		return o, err
-	}, func(o opened, err error) {
-		a.ffmpeg = o.ffmpeg
-		if o.ffmpeg == "" {
-			a.fail(err.Error())
-			a.retry.Set(true)
-			a.phase.Set(empty)
-			return
-		}
+	ffmpeg := a.ffmpeg
+	a.start(func(ctx context.Context) (*video.Video, error) {
+		return video.Open(ctx, ffmpeg, it.path)
+	}, func(v *video.Video, err error) {
 		if err != nil {
 			next := a.readable(it)
 			if a.video.Peek() == nil && next == nil {
@@ -172,8 +148,8 @@ func (a *app) show(it *item) {
 				a.show(next)
 			}
 		} else if slices.Contains(a.items.Peek(), it) {
-			it.describe(o.video)
-			a.open(o.video)
+			it.describe(v)
+			a.open(v)
 			if a.phase.Peek() == opening {
 				a.phase.Set(editing)
 				if ui.Untrack(a.left) == 0 { // brought back after they were saved
@@ -446,6 +422,10 @@ func (a *app) finish(r *run) {
 // done, so that exporting again goes on with the others.
 func (a *app) stopWork() {
 	a.cancel()
+	if a.ffmpeg == "" { // its download
+		a.phase.Set(missing)
+		return
+	}
 	if a.video.Peek() == nil {
 		a.reset()
 		return

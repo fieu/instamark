@@ -59,7 +59,7 @@ func TestPictures(t *testing.T) {
 func TestPictureSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	data := mediatest.Encoded(t, "png", mediatest.Halves(20, 10, mediatest.Blue))
-	a := newApp()
+	a := testApp("ffmpeg")
 	a.settingsPath, a.unsaved = path, true
 	l, err := newLogo("logo.png", data)
 	if err != nil {
@@ -70,7 +70,7 @@ func TestPictureSettings(t *testing.T) {
 	if err := a.saveSettings(); err != nil {
 		t.Fatal(err)
 	}
-	b := newApp()
+	b := testApp("ffmpeg")
 	if err := b.loadSettings(path); err != nil {
 		t.Fatal(err)
 	}

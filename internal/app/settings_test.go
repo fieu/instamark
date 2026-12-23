@@ -20,7 +20,7 @@ func TestSettings(t *testing.T) {
 	svg := filepath.Join(t.TempDir(), "logo.svg")
 	os.WriteFile(svg, []byte(testSVG), 0o600)
 	open := func() (*app, *ui.Tester) {
-		a := newApp()
+		a := testApp("ffmpeg")
 		if err := a.loadSettings(path); err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +78,7 @@ func TestSettings(t *testing.T) {
 
 func TestSettingsDamaged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	defaults := newApp().settings()
+	defaults := testApp("ffmpeg").settings()
 	for data, valid := range map[string]bool{
 		"":          false,
 		`{"text": `: false,
@@ -86,7 +86,7 @@ func TestSettingsDamaged(t *testing.T) {
 		`{"limitMB": "7", "speed": "warp", "font": "Gone", "color": "mauve", "svg": "bm90IGFuIFNWRw=="}`: true,
 	} {
 		os.WriteFile(path, []byte(data), 0o600)
-		a := newApp()
+		a := testApp("ffmpeg")
 		if err := a.loadSettings(path); (err == nil) != valid {
 			t.Errorf("%s: error %v", data, err)
 		}
@@ -95,7 +95,7 @@ func TestSettingsDamaged(t *testing.T) {
 		}
 	}
 	os.WriteFile(path, []byte(`{"x": -4, "y": 9, "size": 1e9, "opacity": -1, "angle": 500, "repeatAngle": -500}`), 0o600)
-	a := newApp()
+	a := testApp("ffmpeg")
 	a.loadSettings(path)
 	if got := a.settings(); got.X != 0 || got.Y != 1 || got.Size != 100 || got.Opacity != minOpacity || got.Angle != watermark.MaxAngle || got.RepeatAngle != -watermark.MaxAngle {
 		t.Errorf("out of range: %+v", got)
@@ -106,7 +106,7 @@ func TestSettingsOldSpeeds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	for old, want := range map[string]string{"superfast": video.OnChip, "veryfast": video.OnChip, "medium": "medium", "slow": "slow", "hardware": video.OnChip} {
 		os.WriteFile(path, []byte(`{"speed": "`+old+`"}`), 0o600)
-		a := newApp()
+		a := testApp("ffmpeg")
 		if err := a.loadSettings(path); err != nil || a.speed.Peek() != want {
 			t.Errorf("%s: %v, %v", old, a.speed.Peek(), err)
 		}
@@ -120,7 +120,7 @@ func TestSettingsLimit(t *testing.T) {
 		"7": "", "251": "", "0": "", "-35": "", "35.5": "", "35 MB": "", "custom": "", "99999999999999999999": "",
 	} {
 		os.WriteFile(path, []byte(`{"limitMB": "`+saved+`"}`), 0o600)
-		a := newApp()
+		a := testApp("ffmpeg")
 		if err := a.loadSettings(path); err != nil || a.limit.Peek() != want {
 			t.Errorf("%q: restored %q, %v, want %q", saved, a.limit.Peek(), err, want)
 		}

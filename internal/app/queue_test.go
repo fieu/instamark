@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,8 +34,7 @@ func batch(t *testing.T, sizes map[string]string, names ...string) (*app, *ui.Te
 		}
 		paths = append(paths, path)
 	}
-	a := newApp()
-	a.findFFmpeg = func(context.Context, func(float64)) (string, error) { return ffmpeg, nil }
+	a := testApp(ffmpeg)
 	t.Cleanup(a.stop)
 	heard, bars = nil, nil
 	a.showWork = func(p mygo.ProgressBar) { bars = append(bars, p) }

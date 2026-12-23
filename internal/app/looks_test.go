@@ -133,7 +133,7 @@ func TestSavedLooks(t *testing.T) {
 	}
 	choose("Delete “Clients”")
 
-	b := newApp()
+	b := testApp("ffmpeg")
 	if err := b.loadSettings(a.settingsPath); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestSavedLooks(t *testing.T) {
 		t.Errorf("files %v", got)
 	}
 	os.WriteFile(a.looksPath(), []byte("[{"), 0o600)
-	if err := newApp().loadSettings(a.settingsPath); err == nil {
+	if err := testApp("ffmpeg").loadSettings(a.settingsPath); err == nil {
 		t.Error("no error for a damaged file")
 	}
 	if u := tt.Untracked(); len(u) > 0 {
@@ -159,7 +159,7 @@ func TestOlderFiles(t *testing.T) {
 	const old = `"text": "© Ada", "font": "Poppins", "color": "#ffffffff", "shadow": true, "x": 1, "y": 1, "inset": true, "size": 25, "opacity": 70`
 	os.WriteFile(path, []byte(`{`+old+`, "repeat": false}`), 0o600)
 	os.WriteFile(filepath.Join(dir, "watermarks.json"), []byte(`[{"name": "Once", `+old+`, "repeat": false}, {"name": "All over", `+old+`, "repeat": true}]`), 0o600)
-	a := newApp()
+	a := testApp("ffmpeg")
 	if err := a.loadSettings(path); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestOlderFiles(t *testing.T) {
 }
 
 func TestSavedTurn(t *testing.T) {
-	a := newApp()
+	a := testApp("ffmpeg")
 	a.settingsPath = filepath.Join(t.TempDir(), "settings.json")
 	ui.NewTester(a.view, 940, 620)
 	a.text.Set("© Ada")
@@ -193,7 +193,7 @@ func TestSavedTurn(t *testing.T) {
 	a.outline.Set(true)
 	a.saveLook("Tilted")
 
-	b := newApp()
+	b := testApp("ffmpeg")
 	if err := b.loadSettings(a.settingsPath); err != nil {
 		t.Fatal(err)
 	}

@@ -127,9 +127,15 @@ checked before the file is saved.
 
 ## ffmpeg
 
-Instamark downloads a static build of [ffmpeg](https://ffmpeg.org) 9.1 when you first
-open a video, checks its SHA-256, and keeps it in the app's cache. It never uses an
-ffmpeg installed on your computer, as other versions can behave differently. The builds are from
+Instamark opens and saves videos with [ffmpeg](https://ffmpeg.org) 9.1, which does
+not come with it. If it is not there when the app starts, Instamark asks before
+downloading a static build, about 30 MB on a Mac and 120 MB on Windows. The app cannot
+be used without it. Files you drop on the window meanwhile open afterwards.
+
+Instamark checks the SHA-256 of the download and keeps ffmpeg in the app's cache, so it
+asks again only if that is emptied or a later version of the app needs another build.
+It never uses an ffmpeg installed on your computer, as other versions can behave
+differently. The builds are from
 [Martin Riedl](https://ffmpeg.martin-riedl.de) for macOS and
 [Gyan Doshi](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) for Windows.
 
