@@ -1,11 +1,22 @@
 # Pushing a tag such as v1.2.0 tests the app, builds it for macOS and Windows
 # with the tag's version, and publishes both as a GitHub release. It all runs
 # on Linux, whose runners cost the least.
+#
+# Pushing to master tests and builds too, without publishing. That also fills
+# the cache of compiled packages: a tag's run reads the caches of master, but
+# not those of other tags.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+    branches: [master]
+    paths-ignore: ["**.md"] # not looked at for tags
+
+# A newer push to master replaces the run of an older one. Releases finish.
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 permissions:
   contents: write # the release
@@ -16,7 +27,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7 # caches modules and compiled packages
         with:
           go-version-file: go.mod
       # Without ffmpeg, the tests that need it would be skipped. The fonts have
@@ -26,11 +37,14 @@ jobs:
       - run: go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...
       - run: go test ./...
       - name: Build
-        run: go tool mygo build -platform darwin/universal,windows/amd64 -version "$GITHUB_REF_NAME"
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }} # else mygo.json's
+        run: go tool mygo build -platform darwin/universal,windows/amd64 -version "$VERSION"
       # Off a Mac, MyGo makes no disk image and leaves the app as the Go linker
       # signed it, which other Macs do not open. This signs it ad hoc, as MyGo
       # does on a Mac.
       - name: Sign and zip the Mac app
+        if: github.ref_type == 'tag'
         env:
           RCODESIGN: apple-codesign-0.29.0-x86_64-unknown-linux-musl
           SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
@@ -42,6 +56,7 @@ jobs:
           "$RUNNER_TEMP/$RCODESIGN/rcodesign" sign Instamark.app
           zip -qry "instamark-${GITHUB_REF_NAME#v}-mac.zip" Instamark.app
       - name: Publish
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

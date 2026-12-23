@@ -16,7 +16,8 @@ fails with `std::bad_alloc`, set a locale first: `export LANG=en_US.UTF-8`.
 Pushing a tag such as `v1.2.0` runs the tests, builds both apps with that
 version, and publishes them as a GitHub release
 (`.github/workflows/release.yml`). It runs on Linux, which cannot make disk
-images, so the Mac app comes as a `.zip`.
+images, so the Mac app comes as a `.zip`. Pushes to
+`master` run the same tests and builds without publishing.
 
 The watermark and its settings are saved as they change, in `settings.json` in
 the app's data directory, and restored on the next launch.
