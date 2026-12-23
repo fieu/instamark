@@ -51,7 +51,7 @@ func svgWatermark(data []byte) (*watermark, error) {
 // textWatermark returns nil for a text with nothing to see. The text is drawn
 // once and then scaled, as fonts space their letters otherwise at other sizes:
 // drawn anew at each, it would not keep its proportions.
-func textWatermark(text string, f font, c s.Color) *watermark {
+func textWatermark(text string, f font, c s.Color, shadow bool) *watermark {
 	runes := []rune(strings.TrimSpace(text))
 	runes = runes[:min(len(runes), maxTextRunes)]
 	var escaped bytes.Buffer
@@ -80,10 +80,66 @@ func textWatermark(text string, f font, c s.Color) *watermark {
 	if img == nil {
 		return nil
 	}
-	if img = draw(min(maxTextSize, max(trial, trial*textWidth/img.Rect.Dx()))); img == nil {
+	size := min(maxTextSize, max(trial, trial*textWidth/img.Rect.Dx()))
+	if img = draw(size); img == nil {
 		return nil
 	}
+	if shadow {
+		img = withShadow(img, size, c)
+	}
 	return &watermark{w: float64(img.Rect.Dx()), h: float64(img.Rect.Dy()), picture: img}
+}
+
+// withShadow puts a soft shadow around a text of a font size, dark or, for a
+// dark text, light.
+func withShadow(text *image.RGBA, size int, c s.Color) *image.RGBA {
+	// The shadow is blurred at a fraction of the size, which nobody can tell.
+	k := max(1, size/40)
+	reach := max(2, size/k/6) // in its pixels
+	w, h := text.Rect.Dx()/k+2*reach+1, text.Rect.Dy()/k+2*reach+1
+	small := image.NewRGBA(image.Rect(0, 0, w, h))
+	inner := image.Rect(reach, reach, reach+max(1, text.Rect.Dx()/k), reach+max(1, text.Rect.Dy()/k))
+	xdraw.ApproxBiLinear.Scale(small, inner, text, text.Rect, draw.Src, nil)
+	alpha, next := make([]int, w*h), make([]int, w*h)
+	for i := range alpha {
+		alpha[i] = int(small.Pix[4*i+3])
+	}
+	// Three box blurs are about a Gaussian one.
+	r := max(1, reach/3)
+	blur := func(lines, length, line, step int) {
+		for l := range lines {
+			sum := 0
+			for i := -r; i < length; i++ {
+				if i+r < length {
+					sum += alpha[l*line+(i+r)*step]
+				}
+				if i-r-1 >= 0 {
+					sum -= alpha[l*line+(i-r-1)*step]
+				}
+				if i >= 0 {
+					next[l*line+i*step] = sum / (2*r + 1)
+				}
+			}
+		}
+		alpha, next = next, alpha
+	}
+	for range 3 {
+		blur(h, w, w, 1)
+		blur(w, h, 1, w)
+	}
+	shade := 0
+	if 299*int(c.R)+587*int(c.G)+114*int(c.B) < 90*1000 {
+		shade = 255
+	}
+	for i, a := range alpha {
+		a = min(255, a*2) * 3 / 4
+		v := uint8(a * shade / 255)
+		copy(small.Pix[4*i:], []uint8{v, v, v, uint8(a)})
+	}
+	out := image.NewRGBA(image.Rect(0, 0, w*k, h*k))
+	xdraw.ApproxBiLinear.Scale(out, out.Rect, small, small.Rect, draw.Src, nil)
+	draw.Draw(out, text.Rect.Sub(text.Rect.Min).Add(image.Pt(reach*k, reach*k)), text, text.Rect.Min, draw.Over)
+	return out.SubImage(inkBounds(out)).(*image.RGBA)
 }
 
 // inkBounds is the smallest rectangle holding every visible pixel.

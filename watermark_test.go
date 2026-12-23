@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"math"
 	"testing"
 
@@ -52,7 +54,7 @@ func TestDragged(t *testing.T) {
 }
 
 func BenchmarkPreview(b *testing.B) {
-	wm := textWatermark("© Sample Studio", fonts[0], s.Hex("#ffffff"))
+	wm := textWatermark("© Sample Studio", fonts[0], s.Hex("#ffffff"), false)
 	frame := image.NewRGBA(image.Rect(0, 0, 1200, 675))
 	for b.Loop() {
 		wm.preview(frame, image.Pt(3840, 2160), placement{preset(8), 50, 70, false})
@@ -60,7 +62,7 @@ func BenchmarkPreview(b *testing.B) {
 }
 
 func BenchmarkRepeat(b *testing.B) {
-	wm := textWatermark("© Sample Studio", fonts[0], s.Hex("#ffffff"))
+	wm := textWatermark("© Sample Studio", fonts[0], s.Hex("#ffffff"), false)
 	full := image.Pt(3840, 2160)
 	for name, k := range map[string]float64{"preview": 0.3125, "export": 1} {
 		for _, size := range []float64{minSize, 25, 100} {
@@ -81,7 +83,7 @@ func TestRepeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := textWatermark("© Sample Studio", fonts[0], s.Hex("#ffffff"))
+	text := textWatermark("© Sample Studio", fonts[0], s.Hex("#ffffff"), false)
 	for _, frame := range []image.Point{{1920, 1080}, {1080, 1920}, {642, 358}} {
 		for name, wm := range map[string]*watermark{"text": text, "square": svg} {
 			for _, size := range []float64{minSize, 25, 100} {
@@ -135,12 +137,12 @@ func TestRepeat(t *testing.T) {
 func TestTextWatermark(t *testing.T) {
 	white := s.Hex("#ffffff")
 	for _, blank := range []string{"", "  \n"} {
-		if textWatermark(blank, fonts[0], white) != nil {
+		if textWatermark(blank, fonts[0], white, false) != nil {
 			t.Errorf("%q makes a watermark", blank)
 		}
 	}
 	for _, text := range []string{"Ada", `<b> & "co"`, "🎬", "日本語", "MMMMMMMMMMMMMMMMMMMMWWWWWWWWWWWWWWWWWWWW", "gjpqÅ", "bad \x00 byte"} {
-		wm := textWatermark(text, fonts[0], white)
+		wm := textWatermark(text, fonts[0], white, false)
 		if wm == nil {
 			t.Errorf("%q makes no watermark", text)
 			continue
@@ -155,7 +157,7 @@ func TestTextWatermark(t *testing.T) {
 	// Letters that look the same from both sides show whole at both ends,
 	// whatever the size.
 	for _, height := range []int{12, 40, 150} {
-		wm := textWatermark("oooooooooooooooo", fonts[0], white)
+		wm := textWatermark("oooooooooooooooo", fonts[0], white, false)
 		img := wm.draw(image.Pt(int(wm.w/wm.h*float64(height)), height), 100)
 		var left, right int
 		for y := range height {
@@ -168,11 +170,11 @@ func TestTextWatermark(t *testing.T) {
 			t.Errorf("at %d high, the ends have %d and %d ink", height, left, right)
 		}
 	}
-	short, long := textWatermark("a", fonts[0], white), textWatermark("a < b", fonts[0], white)
+	short, long := textWatermark("a", fonts[0], white, false), textWatermark("a < b", fonts[0], white, false)
 	if long.w <= short.w*2 {
 		t.Errorf("text after < is lost: %v and %v wide", short.w, long.w)
 	}
-	red := textWatermark("I", fonts[0], s.Hex("#ff0000")).draw(image.Pt(20, 60), 50)
+	red := textWatermark("I", fonts[0], s.Hex("#ff0000"), false).draw(image.Pt(20, 60), 50)
 	if c := red.RGBAAt(10, 30); c.A < 120 || c.A > 135 || c.R != c.A || c.G != 0 {
 		t.Errorf("half opaque red is %v", c)
 	}
@@ -183,5 +185,48 @@ func TestSVGWatermarkErrors(t *testing.T) {
 		if _, err := svgWatermark([]byte(data)); err == nil {
 			t.Errorf("%q is accepted", data)
 		}
+	}
+}
+
+func TestTextShadow(t *testing.T) {
+	for _, tt := range []struct {
+		text, on string
+		dark     bool // the shadow
+	}{{"#ffffff", "#ffffff", true}, {"#ffff00", "#ffffff", true}, {"#000000", "#000000", false}} {
+		c := s.Hex(tt.text)
+		plain, wm := textWatermark("Ada", fonts[0], c, false), textWatermark("Ada", fonts[0], c, true)
+		if ink := inkBounds(wm.picture); ink != wm.picture.Rect || wm.w <= plain.w || wm.w > plain.w*1.3 {
+			t.Errorf("%s: %v by %v, ink %v, without a shadow %v by %v", tt.text, wm.w, wm.h, ink, plain.w, plain.h)
+		}
+		// Text on its own color shows only by its shadow.
+		on := s.Hex(tt.on)
+		frame := image.NewRGBA(image.Rect(0, 0, 640, 360))
+		draw.Draw(frame, frame.Rect, image.NewUniform(color.RGBA{on.R, on.G, on.B, 255}), image.Point{}, draw.Src)
+		p := placement{position: preset(4), size: 50, opacity: 100}
+		most := 0
+		out := wm.preview(frame, frame.Rect.Size(), p)
+		for i := 0; i < len(out.Pix); i += 4 {
+			d := int(out.Pix[i]) - int(on.R)
+			if tt.dark {
+				d = -d
+			}
+			if d < 0 {
+				t.Fatalf("%s: a shadow the wrong way", tt.text)
+			}
+			most = max(most, d)
+		}
+		if most < 90 {
+			t.Errorf("%s stands out by %d", tt.text, most)
+		}
+	}
+}
+
+func BenchmarkText(b *testing.B) {
+	for _, shadow := range []bool{false, true} {
+		b.Run(fmt.Sprint(shadow), func(b *testing.B) {
+			for range b.N {
+				textWatermark("© Sample Studio", fonts[0], s.Hex("#ffffff"), shadow)
+			}
+		})
 	}
 }

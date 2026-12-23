@@ -36,6 +36,7 @@ func TestSettings(t *testing.T) {
 	a.size.Set(41.5)
 	a.opacity.Set(33)
 	a.repeat.Set(true)
+	a.shadow.Set(false)
 	a.limit.Set("20")
 	a.speed.Set("slow")
 	a.setFolder("/Volumes/Work/Done")

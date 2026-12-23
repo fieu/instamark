@@ -165,6 +165,7 @@ type video struct {
 	duration time.Duration // 0 when unknown
 	fps      float64
 	matrix   string      // the color matrix it is tagged with, or ""
+	transfer string      // hlg or pq in an HDR video, or ""
 	at       float64     // the time of frame, in seconds
 	frame    *image.RGBA // an early frame, no larger than maxPreview
 }
@@ -181,6 +182,7 @@ var (
 	durationLine = regexp.MustCompile(`Duration: (\d+):(\d+):(\d+)\.(\d+)`)
 	fpsTag       = regexp.MustCompile(`Video: .*?([\d.]+) fps`)
 	matrixTag    = regexp.MustCompile(`Video: .*?\((?:[a-z]+, )?(bt709|bt2020nc)[,/)]`)
+	transferTag  = regexp.MustCompile(`Video: .*?/(arib-std-b67|smpte2084)[,)]`)
 )
 
 // openVideo reads a frame of the video, a second in, past a fade from black,
@@ -222,6 +224,13 @@ func openVideo(ctx context.Context, ffmpeg, path string) (*video, error) {
 	}
 	k := min(1, maxPreview/float64(max(v.size.X, v.size.Y)))
 	v.frame = image.NewRGBA(image.Rect(0, 0, max(1, int(float64(v.size.X)*k)), max(1, int(float64(v.size.Y)*k))))
+	if m := transferTag.FindStringSubmatch(log.String()); m != nil {
+		v.transfer, v.matrix = m[1], "bt2020"
+		if v.frame, err = v.frameAt(ctx, ffmpeg, at); err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
 	xdraw.ApproxBiLinear.Scale(v.frame, v.frame.Bounds(), img, img.Bounds(), draw.Src, nil)
 	return v, nil
 }

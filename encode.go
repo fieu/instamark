@@ -28,9 +28,10 @@ var limits = []choice{
 	{"50", "Under 50 MB"},
 }
 
-// speeds are x264's presets to choose from.
+// speeds are x264's presets to choose from, and the video chip.
 var speeds = []choice{
-	{"superfast", "Fastest, looks roughest"},
+	{onChip, "Fastest, uses the video chip"},
+	{"superfast", "Very fast, looks roughest"},
 	{"veryfast", "Fast"},
 	{"medium", "Balanced"},
 	{"slow", "Slowest, looks best"},
@@ -51,7 +52,7 @@ func valid(choices []choice, value, fallback string) string {
 // encoding is how to write a video.
 type encoding struct {
 	limit int64  // the most bytes the file may have, or 0
-	speed string // an x264 preset
+	speed string // of speeds
 }
 
 func newEncoding(limit, speed string) encoding {
@@ -99,11 +100,20 @@ func (v *video) fitIn(limit int64) (f fit, ok bool) {
 }
 
 // export writes the video with mark over it at a point into the folder dir, or
-// next to the original for "", and returns the new file's path. progress gets 0 to 1, or -1 when the length
-// is unknown. Nothing is left behind if it fails or ctx is canceled.
-func (v *video) export(ctx context.Context, ffmpeg, dir string, mark image.Image, at image.Point, enc encoding, progress func(float64)) (string, error) {
+// next to the original for "", and returns the new file's path. progress gets 0
+// to 1, or -1 when the length is unknown. Nothing is left behind if it fails or
+// ctx is canceled.
+//
+// An HDR video stays one, unless it has to fit a limit: such files go to sites
+// that want ordinary ones.
+func (v *video) export(ctx context.Context, ffmpeg, dir string, mark *image.RGBA, at image.Point, enc encoding, progress func(float64)) (string, error) {
+	hdr := v.transfer != "" && enc.limit == 0 && canHEVC(ctx, ffmpeg)
+	var picture image.Image = mark
+	if hdr {
+		picture = toHDR(mark, v.transfer)
+	}
 	var markPNG bytes.Buffer
-	if err := png.Encode(&markPNG, mark); err != nil {
+	if err := png.Encode(&markPNG, picture); err != nil {
 		return "", err
 	}
 	if dir == "" {
@@ -116,19 +126,30 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark image.Image
 	tmp.Close()
 	defer os.Remove(tmp.Name())
 
-	toYUV := "scale=out_range=tv"
+	base, toYUV := normalize, "scale=out_range=tv"
 	if v.matrix != "" {
 		toYUV += ":out_color_matrix=" + v.matrix
 	}
-	filter := fmt.Sprintf("[0:V:0]%s[v];[1:v]%s,format=yuva420p[m];[v][m]overlay=%d:%d", normalize, toYUV, at.X, at.Y)
-	// run encodes with args, whose progress goes from one fraction of the
+	var tags []string
+	depth, planes := "", "yuv420"
+	switch {
+	case hdr:
+		depth, planes = "10", "yuv420p10"
+		base += ",format=yuv420p10"
+		tags = []string{"-color_primaries", "bt2020", "-color_trc", v.transfer, "-colorspace", "bt2020nc", "-color_range", "tv"}
+	case v.transfer != "":
+		toYUV = "scale=out_range=tv:out_color_matrix=bt709"
+		base += "," + toSDR(v.transfer) + "," + toYUV + ",format=yuv420p"
+		tags = []string{"-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"}
+	}
+	filter := fmt.Sprintf("[0:V:0]%s[v];[1:v]%s,format=yuva420p%s[m];[v][m]overlay=%d:%d:format=%s", base, toYUV, depth, at.X, at.Y, planes)
+	// run encodes to output with args, whose progress goes from one fraction of the
 	// whole to another. What is shown never goes back, as ffmpeg's does a little
 	// at times, and a pass done again would.
 	shown := 0.0
-	run := func(filter string, from, to float64, args ...string) error {
+	run := func(filter string, from, to float64, output string, args ...string) error {
 		args = append([]string{"-i", v.path, "-f", "png_pipe", "-i", "pipe:0",
-			"-filter_complex", filter + "[out]", "-map", "[out]",
-			"-c:v", "libx264", "-preset", enc.speed, "-pix_fmt", "yuv420p"}, args...)
+			"-filter_complex", filter + "[out]", "-map", "[out]"}, append(args, append(tags, output)...)...)
 		_, err := runFFmpeg(ctx, ffmpeg, markPNG.Bytes(), func(at time.Duration) {
 			if v.duration > 0 {
 				shown = max(shown, from+(to-from)*min(1, max(0, float64(at)/float64(v.duration))))
@@ -138,10 +159,21 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark image.Image
 		return err
 	}
 	progress(-1)
-	usual := []string{"-map", "0:a:0?", "-crf", "18", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"}
+	usual := []string{"-map", "0:a:0?", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"}
+	inSoftware := software(enc.speed, hdr)
 	if enc.limit == 0 {
-		if err := run(filter, 0, 1, append(usual, tmp.Name())...); err != nil {
-			return "", err
+		var chip []string
+		if enc.speed == onChip {
+			chip = v.hardware(ctx, ffmpeg, hdr)
+		}
+		// A chip may still refuse a video, such as a very large one.
+		if chip == nil || run(filter, 0, 1, tmp.Name(), append(chip, usual...)...) != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			if err := run(filter, 0, 1, tmp.Name(), append(inSoftware, usual...)...); err != nil {
+				return "", err
+			}
 		}
 		return publish(tmp.Name(), dir, v.path)
 	}
@@ -169,7 +201,7 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark image.Image
 		// limit. ffmpeg stops soon after the limit if not, which some versions
 		// call an error.
 		start = 0.4
-		err := run(filter, 0, start, append(usual, "-fs", strconv.FormatInt(enc.limit*11/10, 10), tmp.Name())...)
+		err := run(filter, 0, start, tmp.Name(), append(append(inSoftware, usual...), "-fs", strconv.FormatInt(enc.limit*11/10, 10))...)
 		size, ok := fits()
 		if err != nil && (ctx.Err() != nil || size <= enc.limit) {
 			return "", err
@@ -191,16 +223,17 @@ func (v *video) export(ctx context.Context, ffmpeg, dir string, mark image.Image
 		return "", err
 	}
 	defer os.RemoveAll(logs)
+	// The chips hit a size less well, and look worse at a small one.
 	pass := func(n int, bits int64) []string {
-		return []string{"-b:v", strconv.FormatInt(bits, 10), "-pass", strconv.Itoa(n), "-passlogfile", filepath.Join(logs, "pass")}
+		return []string{"-c:v", "libx264", "-preset", inSoftware[3], "-pix_fmt", "yuv420p", "-b:v", strconv.FormatInt(bits, 10), "-pass", strconv.Itoa(n), "-passlogfile", filepath.Join(logs, "pass")}
 	}
 	middle := start + (1-start)*0.4
-	if err := run(filter, start, middle, append(pass(1, f.video), "-an", "-f", "null", "-")...); err != nil {
+	if err := run(filter, start, middle, "-", append(pass(1, f.video), "-an", "-f", "null")...); err != nil {
 		return "", err
 	}
 	for bits := f.video; bits > 0; {
-		if err := run(filter, middle, 1, append(pass(2, bits), "-map", "0:a:0?", "-ac", "2", "-c:a", "aac", "-b:a", strconv.FormatInt(f.audio, 10),
-			"-movflags", "+faststart", tmp.Name())...); err != nil {
+		if err := run(filter, middle, 1, tmp.Name(), append(pass(2, bits), "-map", "0:a:0?", "-ac", "2", "-c:a", "aac", "-b:a", strconv.FormatInt(f.audio, 10),
+			"-movflags", "+faststart")...); err != nil {
 			return "", err
 		}
 		size, ok := fits()

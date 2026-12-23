@@ -20,10 +20,17 @@ images, so the Mac app comes as a `.zip`. Pushes to
 `master` run the same tests and builds without publishing.
 
 The watermark and its settings are saved as they change, in `settings.json` in
-the app's data directory, and restored on the next launch.
+the app's data directory, and restored on the next launch. Watermarks saved under
+a name are in `watermarks.json` beside it.
 
-Exports are H.264 and AAC in an `.mp4`, named `<video>-instamark.mp4`. HDR
-videos are exported as 8-bit video, so their colors may shift.
+Exports are H.264 and AAC in an `.mp4`, named `<video>-instamark.mp4`. HDR videos
+(HLG and PQ) stay HDR, as 10-bit HEVC. With a file size limit, or an ffmpeg
+without `libx265`, they become ordinary H.264 ones (`hdr.go`). Dolby Vision's
+extra data is not kept.
+
+The fastest speed encodes with the video chip: VideoToolbox on a Mac; NVENC,
+Quick Sync or AMF on Windows. Where none works, the processor does it
+(`codec.go`).
 
 With a file size limit, a video is encoded in two passes at the bitrate that
 fills it. The picture, and frame rates above 30, are reduced as far as that
@@ -41,6 +48,9 @@ license there and add it to the list in `fonts.go`.
 
 The sounds in `sounds/` are the Studio set's success, warning and error from
 [UI SFX](https://uisfx.com), in the public domain (CC0), converted to WAV.
+
+The heart in `icons/` is from [Tabler Icons](https://github.com/tabler/tabler-icons),
+under the MIT license, which ships with the fonts'.
 
 ## ffmpeg
 

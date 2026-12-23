@@ -90,8 +90,11 @@ type app struct {
 	size       *ui.Signal[float64]
 	opacity    *ui.Signal[float64]
 	repeat     *ui.Signal[bool]
-	limit      *ui.Signal[string]   // the value of one of limits
-	speed      *ui.Signal[string]   // and of speeds
+	limit      *ui.Signal[string] // the value of one of limits
+	speed      *ui.Signal[string] // and of speeds
+	shadow     *ui.Signal[bool]   // under a text
+	looks      *ui.Signal[[]savedLook]
+	lastLook   *ui.Signal[string]   // the name of the one used or saved last
 	folder     *ui.Signal[string]   // to save in, or "" for next to the originals
 	lastFolder *ui.Signal[string]   // the one chosen last
 	mark       *ui.Memo[*watermark] // nil when there is none yet
@@ -146,6 +149,9 @@ func newApp() *app {
 		repeat:     ui.NewSignal(false),
 		limit:      ui.NewSignal(""),
 		speed:      ui.NewSignal(defaultSpeed),
+		shadow:     ui.NewSignal(true),
+		looks:      ui.NewSignalFunc[[]savedLook](nil, nil),
+		lastLook:   ui.NewSignal(""),
 		folder:     ui.NewSignal(""),
 		lastFolder: ui.NewSignal(""),
 		cancel:     func() {},
@@ -340,7 +346,7 @@ func (a *app) view() {
 	a.ctx = ui.Current()
 	a.mark = ui.NewMemo(func() *watermark {
 		if a.kind.Get() == textMark {
-			return textWatermark(a.text.Get(), fontNamed(a.font.Get()), a.color.Get())
+			return textWatermark(a.text.Get(), fontNamed(a.font.Get()), a.color.Get(), a.shadow.Get())
 		}
 		if l := a.logo.Get(); l != nil {
 			return l.mark
@@ -387,8 +393,8 @@ func (a *app) view() {
 }
 
 func (a *app) emptyView() {
-	ui.Column().Style(fill, s.Padding(24)).Children(func() {
-		ui.Column().Style(zone).Children(func() {
+	ui.Column().Style(fill, s.Padding(24, 20, 16), s.Gap(14)).Children(func() {
+		ui.Column().Style(zone, s.Height(s.Auto), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Text("Drop videos here").Style(heading)
 			ui.Text("Add a text or image watermark and save copies. Your originals stay as they are.").Style(muted, s.TextAlign(s.Center))
 			ui.PrimaryButton("Choose Videos…").OnClick(a.chooseVideos)
@@ -402,6 +408,7 @@ func (a *app) emptyView() {
 			ui.Button("Try Again").OnClick(func() { a.show(a.items.Peek()[0]) }).
 				Hidden(func() bool { return !a.retry.Get() })
 		})
+		credit()
 	})
 }
 
@@ -430,6 +437,7 @@ func (a *app) editor() {
 			a.draggable(ui.Image(preview).Label("Preview").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)))
 			a.timeline()
 			a.list()
+			credit()
 		})
 		ui.Column().Style(panel).Children(func() {
 			// In a low window the controls scroll, and the buttons stay in view.
@@ -491,6 +499,7 @@ func (a *app) draggable(el ui.Element) {
 }
 
 func (a *app) controls() {
+	a.savedLooks()
 	ui.Segmented(a.kind, "Text", "Image").FillEqually().Label("Watermark type")
 	ui.Dynamic(func() {
 		if a.kind.Get() == textMark {
@@ -500,6 +509,7 @@ func (a *app) controls() {
 					a.fontPicker()
 					ui.ColorWell(a.color).Label("Text color")
 				})
+				ui.Checkbox(a.shadow, "Shadow, to stand out on any video")
 			})
 			return
 		}
@@ -538,7 +548,7 @@ func (a *app) controls() {
 	slider("Opacity", a.opacity, minOpacity)
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		menu("File size", a.limit, limits, "Smaller files are for sharing, on Discord or WhatsApp for example. The picture shrinks as far as it must to stay sharp.")
-		menu("Speed", a.speed, speeds, "Taking more time over a video makes it look better at the same file size.")
+		menu("Speed", a.speed, speeds, "Taking more time over a video makes it look better at the same file size. The video chip is quickest, but its files are larger. Without one, and for a limited file size, the processor does the work.")
 		a.saveTo()
 	})
 }

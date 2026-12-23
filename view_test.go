@@ -178,3 +178,19 @@ func TestCancelOpening(t *testing.T) {
 		t.Errorf("texts %q after canceling", tt.Texts())
 	}
 }
+
+func TestCredit(t *testing.T) {
+	a, tt, _ := batch(t, map[string]string{"a.mp4": "320x180"}, "a.mp4")
+	for _, height := range []float32{720, 600} { // with a video, then without
+		tt.Resize(720, height)
+		tt.Frame()
+		link, ok := tt.AccessByRole(ui.RoleLink, "Sheldon")
+		if !ok || !tt.HasText("Made with") {
+			t.Fatalf("texts %q", tt.Texts())
+		}
+		if b := link.Bounds; b.X > 200 || b.Y < height-50 || b.Y+b.H > height {
+			t.Errorf("the link is at %v in a window %v high", b, height)
+		}
+		a.reset()
+	}
+}

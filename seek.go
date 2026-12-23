@@ -15,6 +15,10 @@ import (
 // frameAt reads the video's frame at a time, the size of v.frame.
 func (v *video) frameAt(ctx context.Context, ffmpeg string, seconds float64) (*image.RGBA, error) {
 	size := v.frame.Rect.Size()
+	filter := fmt.Sprintf("%s,scale=%d:%d", normalize, size.X, size.Y)
+	if v.transfer != "" {
+		filter += "," + toSDR(v.transfer)
+	}
 	var out, log bytes.Buffer
 	// The last frame starts a little before the end, more so where the sound
 	// outlasts the picture.
@@ -23,7 +27,7 @@ func (v *video) frameAt(ctx context.Context, ffmpeg string, seconds float64) (*i
 		log.Reset()
 		cmd := command(ctx, ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
 			"-ss", strconv.FormatFloat(max(0, seconds-back), 'f', 3, 64), "-i", v.path,
-			"-map", "0:V:0", "-frames:v", "1", "-vf", fmt.Sprintf("%s,scale=%d:%d", normalize, size.X, size.Y),
+			"-map", "0:V:0", "-frames:v", "1", "-vf", filter,
 			"-f", "rawvideo", "-pix_fmt", "rgba", "-")
 		cmd.Stdout, cmd.Stderr = &out, &log
 		err := cmd.Run()
