@@ -5,6 +5,8 @@
 # Pushing to master tests and builds too, without publishing. That also fills
 # the cache of compiled packages: a tag's run reads the caches of master, but
 # not those of other tags.
+#
+# Pull requests are tested and built the same way, merged with their base.
 name: Release
 
 on:
@@ -12,11 +14,14 @@ on:
     tags: ["v*"]
     branches: [master]
     paths-ignore: ["**.md"] # not looked at for tags
+  pull_request:
+    paths-ignore: ["**.md"]
 
-# A newer push to master replaces the run of an older one. Releases finish.
+# A newer push to master or a pull request replaces the run of an older one.
+# Releases finish.
 concurrency:
   group: ${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 permissions:
   contents: write # the release
