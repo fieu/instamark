@@ -10,6 +10,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/ffmpeg"
 )
 
 // frameAt reads the video's frame at a time, the size of v.frame.
@@ -25,7 +27,7 @@ func (v *video) frameAt(ctx context.Context, program string, seconds float64) (*
 	for _, back := range []float64{0, 0.2, 1} {
 		out.Reset()
 		log.Reset()
-		cmd := command(ctx, program, "-hide_banner", "-nostdin", "-loglevel", "error",
+		cmd := ffmpeg.Command(ctx, program, "-hide_banner", "-nostdin", "-loglevel", "error",
 			"-ss", strconv.FormatFloat(max(0, seconds-back), 'f', 3, 64), "-i", v.path,
 			"-map", "0:V:0", "-frames:v", "1", "-vf", filter,
 			"-f", "rawvideo", "-pix_fmt", "rgba", "-")
@@ -38,7 +40,7 @@ func (v *video) frameAt(ctx context.Context, program string, seconds float64) (*
 			return &image.RGBA{Pix: out.Bytes(), Stride: 4 * size.X, Rect: image.Rectangle{Max: size}}, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("Could not show this moment: %s", lastLine(log.String(), err))
+			return nil, fmt.Errorf("Could not show this moment: %s", ffmpeg.LastLine(log.String(), err))
 		}
 	}
 	return nil, fmt.Errorf("Could not show this moment.")

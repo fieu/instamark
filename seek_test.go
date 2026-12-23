@@ -3,12 +3,13 @@ package main
 import (
 	"image"
 	"image/color"
-	"instamark/internal/mediatest"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/mediatest"
 )
 
 func TestFrameAt(t *testing.T) {

@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -13,8 +11,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
+
+	"instamark/internal/ffmpeg"
 )
 
 // encoding is how to write a video.
@@ -116,7 +115,7 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 	run := func(filter string, from, to float64, output string, args ...string) error {
 		args = append(append(slices.Clone(seek), "-i", v.path, "-f", "png_pipe", "-i", "pipe:0",
 			"-filter_complex", filter+"[out]", "-map", "[out]"), append(args, append(tags, output)...)...)
-		_, err := runFFmpeg(ctx, program, markPNG.Bytes(), func(at time.Duration) {
+		_, err := ffmpeg.Run(ctx, program, markPNG.Bytes(), func(at time.Duration) {
 			if length > 0 {
 				shown = max(shown, from+(to-from)*min(1, max(0, float64(at)/float64(length))))
 				progress(shown)
@@ -145,7 +144,7 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 	}
 
 	if v.duration == 0 {
-		if v.duration, err = runFFmpeg(ctx, program, nil, func(time.Duration) {}, "-i", v.path, "-map", "0:V:0", "-c", "copy", "-f", "null", "-"); err != nil {
+		if v.duration, err = ffmpeg.Run(ctx, program, nil, func(time.Duration) {}, "-i", v.path, "-map", "0:V:0", "-c", "copy", "-f", "null", "-"); err != nil {
 			return "", err
 		}
 		length = enc.part.length(v.duration)
@@ -216,42 +215,4 @@ func (v *video) export(ctx context.Context, program, dir string, mark *image.RGB
 		}
 	}
 	return "", tooLong
-}
-
-// runFFmpeg runs ffmpeg with input, and returns the time it wrote up to, which
-// it reports on the way. Writing no picture at all is an error, though not to
-// ffmpeg: a part of a video may lie where only its sound goes on.
-func runFFmpeg(ctx context.Context, program string, input []byte, progress func(time.Duration), args ...string) (time.Duration, error) {
-	cmd := command(ctx, program, append([]string{"-hide_banner", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1"}, args...)...)
-	var log bytes.Buffer
-	cmd.Stdin, cmd.Stderr = bytes.NewReader(input), &log
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return 0, err
-	}
-	if err := cmd.Start(); err != nil {
-		return 0, err
-	}
-	var at time.Duration
-	frames := ""
-	for lines := bufio.NewScanner(stdout); lines.Scan(); {
-		if n, ok := strings.CutPrefix(lines.Text(), "frame="); ok {
-			frames = n
-		}
-		us, ok := strings.CutPrefix(lines.Text(), "out_time_us=")
-		if n, err := strconv.ParseInt(us, 10, 64); ok && err == nil {
-			at = time.Duration(n) * time.Microsecond
-			progress(at)
-		}
-	}
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil {
-			return 0, ctx.Err()
-		}
-		return 0, errors.New("Could not export the video: " + lastLine(log.String(), err))
-	}
-	if frames == "0" {
-		return 0, errors.New("Could not export the video: there is no picture in the part to keep.")
-	}
-	return at, nil
 }

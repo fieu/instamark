@@ -12,6 +12,8 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/ffmpeg"
 )
 
 // anotherFolder is the option of saveTo that asks for a folder. The others are
@@ -139,7 +141,7 @@ func revealFiles(paths []string) error {
 	if runtime.GOOS == "darwin" && len(paths) > 1 {
 		args := append([]string{"-l", "JavaScript", "-e", selectInFinder}, paths...)
 		if out, err := exec.Command("/usr/bin/osascript", args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("Could not show the files: %s", lastLine(string(out), err))
+			return fmt.Errorf("Could not show the files: %s", ffmpeg.LastLine(string(out), err))
 		}
 		return nil
 	}

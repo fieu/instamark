@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/mediatest"
 )
 
 // heard is what the app of batch played and notified.

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +8,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/mediatest"
 )
 
 func TestSavedLooks(t *testing.T) {

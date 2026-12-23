@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"instamark/internal/mediatest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +15,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/mediatest"
 )
 
 // TestExportTrimmed cuts a part out of a video that turns from red to blue as

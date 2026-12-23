@@ -4,12 +4,13 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"instamark/internal/mediatest"
 )
 
 func TestFitIn(t *testing.T) {

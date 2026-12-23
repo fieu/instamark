@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +12,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/mediatest"
 )
 
 const testSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect width="100" height="50" fill="red"/></svg>`

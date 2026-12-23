@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+
+	"instamark/internal/ffmpeg"
 )
 
 // Speeds are the presets of x264, and onChip.
@@ -58,7 +60,7 @@ func (v *video) hardware(ctx context.Context, program string, hdr bool) []string
 	}
 	type key struct {
 		program string
-		hdr    bool
+		hdr     bool
 	}
 	candidates := chips[runtime.GOOS]
 	found, ok := chipFound.Load(key{program, hdr})
@@ -66,7 +68,7 @@ func (v *video) hardware(ctx context.Context, program string, hdr bool) []string
 		found = -1
 		for i, chip := range candidates {
 			trial := append([]string{"-v", "error", "-f", "lavfi", "-i", "color=s=640x360:r=30:d=0.2"}, args(chip)...)
-			if command(ctx, program, append(trial, "-f", "null", "-")...).Run() == nil {
+			if ffmpeg.Command(ctx, program, append(trial, "-f", "null", "-")...).Run() == nil {
 				found = i
 				break
 			}
@@ -84,6 +86,6 @@ func (v *video) hardware(ctx context.Context, program string, hdr bool) []string
 
 // canHEVC tells whether an ffmpeg can write HDR.
 func canHEVC(ctx context.Context, program string) bool {
-	out, err := command(ctx, program, "-hide_banner", "-encoders").Output()
+	out, err := ffmpeg.Command(ctx, program, "-hide_banner", "-encoders").Output()
 	return err == nil && bytes.Contains(out, []byte(" libx265 "))
 }

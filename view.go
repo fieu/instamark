@@ -17,6 +17,8 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/ffmpeg"
 )
 
 type phase int
@@ -190,7 +192,7 @@ func newApp() *app {
 			if err != nil {
 				return "", err
 			}
-			return findFFmpeg(ctx, cache, progress)
+			return ffmpeg.Find(ctx, cache, progress)
 		},
 	}
 }

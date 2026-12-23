@@ -5,13 +5,14 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
-	"instamark/internal/mediatest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"instamark/internal/mediatest"
 )
 
 // hdrClip makes an HDR video of a color.

@@ -7,12 +7,13 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"instamark/internal/mediatest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"instamark/internal/mediatest"
 )
 
 // TestPictures drops each kind of image and exports a video with it.
