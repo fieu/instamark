@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"image"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,7 +19,7 @@ const testSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><r
 // settle runs frames until the work under way has shown its result.
 func settle(t *testing.T, a *app, tt *ui.Tester) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); a.phase.Peek() == opening || a.phase.Peek() == exporting; {
+	for deadline := time.Now().Add(30 * time.Second); a.phase.Peek() == opening || a.phase.Peek() == exporting || a.inspecting; {
 		if time.Now().After(deadline) {
 			t.Fatal("still busy")
 		}
@@ -54,7 +56,7 @@ func TestView(t *testing.T) {
 	a.findFFmpeg = func(context.Context, func(float64)) (string, error) { return ffmpeg, nil }
 	tt := ui.NewTester(a.view, 940, 620)
 	middle := ui.Point{X: 400, Y: 300}
-	if !tt.HasText("Drop a video here") {
+	if !tt.HasText("Drop videos here") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	if !tt.DropFiles(middle, path) {
@@ -69,9 +71,45 @@ func TestView(t *testing.T) {
 	if disabled(t, tt, "Add Watermark") {
 		t.Error("cannot export with a text")
 	}
+	plain := a.mark.Peek().w / a.mark.Peek().h
+	click(t, tt, "Font")
+	click(t, tt, "Bebas Neue")
+	if now := a.mark.Peek().w / a.mark.Peek().h; a.font.Peek() != "Bebas Neue" || now == plain {
+		t.Errorf("font %q, proportions %v, were %v", a.font.Peek(), now, plain)
+	}
 	click(t, tt, "Top left")
-	if a.position.Peek() != 0 {
-		t.Errorf("position %d", a.position.Peek())
+	if a.position.Peek() != preset(0) {
+		t.Errorf("position %v", a.position.Peek())
+	}
+	// Drag it by its middle, half the video's width right and a third down.
+	box, _ := tt.Find("Preview")
+	scale := min(box.W/640, box.H/360)
+	at := func(x, y int) ui.Point {
+		c := box.Center()
+		return ui.Point{X: c.X + (float32(x)-320)*scale, Y: c.Y + (float32(y)-180)*scale}
+	}
+	before := a.markRect()
+	grip := before.Min.Add(before.Size().Div(2))
+	tt.Drag(at(500, 300), at(100, 100)) // not on the watermark
+	if a.markRect() != before {
+		t.Error("dragging the video moves the watermark")
+	}
+	tt.Drag(at(grip.X, grip.Y), at(grip.X+320, grip.Y+120))
+	if d := a.markRect().Min.Sub(before.Min).Sub(image.Pt(320, 120)); max(d.X, -d.X, d.Y, -d.Y) > 4 {
+		t.Errorf("dragged from %v to %v", before, a.markRect())
+	}
+	if tt.Cursor() != s.CursorGrab {
+		t.Errorf("cursor %v over the watermark", tt.Cursor())
+	}
+	click(t, tt, "Repeat across the video")
+	if !a.repeat.Peek() || !disabled(t, tt, "Top left") {
+		t.Error("repeating leaves a position to choose")
+	}
+	was := a.position.Peek()
+	tt.Drag(at(320, 180), at(100, 100))
+	click(t, tt, "Repeat across the video")
+	if a.repeat.Peek() || a.position.Peek() != was {
+		t.Errorf("position %v after repeating, was %v", a.position.Peek(), was)
 	}
 	click(t, tt, "Add Watermark")
 	settle(t, a, tt)
@@ -92,11 +130,10 @@ func TestView(t *testing.T) {
 
 	tt.DropFiles(middle, filepath.Join(t.TempDir(), "gone.mp4"))
 	settle(t, a, tt)
-	if !tt.HasText("gone.mp4") || a.video.Peek() == nil {
+	if !tt.HasText("gone.mp4") || a.video.Peek() != nil {
 		t.Errorf("texts %q after a bad video", tt.Texts())
 	}
-	click(t, tt, "Change Video")
-	if !tt.HasText("Drop a video here") || tt.HasText("gone.mp4") {
+	if !tt.HasText("Drop videos here") {
 		t.Errorf("texts %q after a reset", tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {
@@ -137,7 +174,7 @@ func TestCancelOpening(t *testing.T) {
 	click(t, tt, "Cancel")
 	a.stop()
 	tt.Frame()
-	if !tt.HasText("Drop a video here") || a.problem.Peek() != "" {
+	if !tt.HasText("Drop videos here") || a.problem.Peek() != "" {
 		t.Errorf("texts %q after canceling", tt.Texts())
 	}
 }

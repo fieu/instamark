@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -164,8 +163,10 @@ type video struct {
 	path     string
 	size     image.Point   // as exported
 	duration time.Duration // 0 when unknown
-	matrix   string        // the color matrix it is tagged with, or ""
-	frame    *image.RGBA   // an early frame, no larger than maxPreview
+	fps      float64
+	matrix   string      // the color matrix it is tagged with, or ""
+	at       float64     // the time of frame, in seconds
+	frame    *image.RGBA // an early frame, no larger than maxPreview
 }
 
 const maxPreview = 1200
@@ -178,17 +179,22 @@ const normalize = "scale=round(iw*sar):ih:out_range=tv,setsar=1,crop=trunc(iw/2)
 
 var (
 	durationLine = regexp.MustCompile(`Duration: (\d+):(\d+):(\d+)\.(\d+)`)
+	fpsTag       = regexp.MustCompile(`Video: .*?([\d.]+) fps`)
 	matrixTag    = regexp.MustCompile(`Video: .*?\((?:[a-z]+, )?(bt709|bt2020nc)[,/)]`)
 )
 
 // openVideo reads a frame of the video, a second in, past a fade from black,
 // or the first of a shorter one.
 func openVideo(ctx context.Context, ffmpeg, path string) (*video, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("“%s” cannot be found.", filepath.Base(path))
+	}
 	var out, log bytes.Buffer
-	for _, at := range []string{"1", "0"} {
+	var at float64
+	for _, at = range []float64{1, 0} {
 		out.Reset()
 		log.Reset()
-		cmd := command(ctx, ffmpeg, "-hide_banner", "-nostdin", "-ss", at, "-i", path,
+		cmd := command(ctx, ffmpeg, "-hide_banner", "-nostdin", "-ss", fmt.Sprint(at), "-i", path,
 			"-map", "0:V:0", "-frames:v", "1", "-vf", normalize, "-f", "image2pipe", "-c:v", "png", "-")
 		cmd.Stdout, cmd.Stderr = &out, &log
 		if err := cmd.Run(); err == nil && out.Len() > 0 {
@@ -202,7 +208,12 @@ func openVideo(ctx context.Context, ffmpeg, path string) (*video, error) {
 	if err != nil {
 		return nil, fmt.Errorf("“%s” is not a video Instamark can read.", filepath.Base(path))
 	}
-	v := &video{path: path, size: img.Bounds().Size()}
+	v := &video{path: path, size: img.Bounds().Size(), fps: 30, at: at}
+	if m := fpsTag.FindStringSubmatch(log.String()); m != nil {
+		if fps, err := strconv.ParseFloat(m[1], 64); err == nil && fps > 0 {
+			v.fps = fps
+		}
+	}
 	if m := durationLine.FindStringSubmatch(log.String()); m != nil {
 		v.duration, _ = time.ParseDuration(fmt.Sprintf("%sh%sm%s.%ss", m[1], m[2], m[3], m[4]))
 	}
@@ -215,56 +226,6 @@ func openVideo(ctx context.Context, ffmpeg, path string) (*video, error) {
 	return v, nil
 }
 
-// export writes the video with mark over it at a point next to the original,
-// and returns the new file's path. progress gets 0 to 1, or -1 when the length
-// is unknown. Nothing is left behind if it fails or ctx is canceled.
-func (v *video) export(ctx context.Context, ffmpeg string, mark image.Image, at image.Point, progress func(float64)) (string, error) {
-	var markPNG bytes.Buffer
-	if err := png.Encode(&markPNG, mark); err != nil {
-		return "", err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(v.path), ".instamark-*.mp4")
-	if err != nil {
-		return "", fmt.Errorf("Could not save next to the original: %w", err)
-	}
-	tmp.Close()
-	defer os.Remove(tmp.Name())
-
-	toYUV := "scale=out_range=tv"
-	if v.matrix != "" {
-		toYUV += ":out_color_matrix=" + v.matrix
-	}
-	cmd := command(ctx, ffmpeg, "-hide_banner", "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
-		"-i", v.path, "-f", "png_pipe", "-i", "pipe:0",
-		"-filter_complex", fmt.Sprintf("[0:V:0]%s[v];[1:v]%s,format=yuva420p[m];[v][m]overlay=%d:%d[out]", normalize, toYUV, at.X, at.Y),
-		"-map", "[out]", "-map", "0:a:0?",
-		"-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k",
-		"-movflags", "+faststart", tmp.Name())
-	var log bytes.Buffer
-	cmd.Stdin, cmd.Stderr = &markPNG, &log
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", err
-	}
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	progress(-1)
-	for lines := bufio.NewScanner(stdout); lines.Scan(); {
-		us, ok := strings.CutPrefix(lines.Text(), "out_time_us=")
-		if n, err := strconv.ParseInt(us, 10, 64); ok && err == nil && v.duration > 0 {
-			progress(min(1, max(0, float64(n)*1000/float64(v.duration))))
-		}
-	}
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", fmt.Errorf("Could not export the video: %s", lastLine(log.String(), err))
-	}
-	return publish(tmp.Name(), v.path)
-}
-
 func lastLine(log string, err error) string {
 	lines := strings.Split(strings.TrimSpace(log), "\n")
 	if last := lines[len(lines)-1]; last != "" {
@@ -273,13 +234,14 @@ func lastLine(log string, err error) string {
 	return err.Error()
 }
 
-// publish renames tmp to the first free name after original. It claims the
-// name by creating the file, so it never replaces one that exists.
-func publish(tmp, original string) (string, error) {
+// publish renames tmp to the first free name in dir after original. It claims
+// the name by creating the file, so it never replaces one that exists.
+func publish(tmp, dir, original string) (string, error) {
 	if err := os.Chmod(tmp, 0o644); err != nil { // CreateTemp's are private
 		return "", err
 	}
-	base := strings.TrimSuffix(original, filepath.Ext(original)) + "-instamark"
+	name := filepath.Base(original)
+	base := filepath.Join(dir, strings.TrimSuffix(name, filepath.Ext(name))+"-instamark")
 	for i := 1; ; i++ {
 		path := base + ".mp4"
 		if i > 1 {

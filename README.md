@@ -1,8 +1,8 @@
 # Instamark
 
-Drop in a video, type a text or pick an SVG, and get a watermarked copy next
-to the original. A native app for macOS and Windows in Go, made with
-[MyGo](https://mygo.run/docs).
+Drop in one or more videos, type a text or pick an SVG, and get watermarked
+copies next to the originals or in a folder you choose. A native app for macOS
+and Windows in Go, made with [MyGo](https://mygo.run/docs).
 
 ```sh
 go tool mygo dev      # run, rebuilding on changes
@@ -10,8 +10,35 @@ go test ./...
 go tool mygo build -platform darwin/universal,windows/amd64    # package in build/
 ```
 
+The Windows installer needs NSIS: `brew install makensis`. If `makensis`
+fails with `std::bad_alloc`, set a locale first: `export LANG=en_US.UTF-8`.
+
+Pushing a tag such as `v1.2.0` runs the tests on macOS and Windows, builds both
+apps with that version, and publishes the installers as a GitHub release
+(`.github/workflows/release.yml`).
+
+The watermark and its settings are saved as they change, in `settings.json` in
+the app's data directory, and restored on the next launch.
+
 Exports are H.264 and AAC in an `.mp4`, named `<video>-instamark.mp4`. HDR
 videos are exported as 8-bit video, so their colors may shift.
+
+With a file size limit, a video is encoded in two passes at the bitrate that
+fills it. The picture, and frame rates above 30, are reduced as far as that
+bitrate needs to look sharp (`fitIn` in `encode.go`). The file's size is
+checked before it is saved.
+
+## Fonts
+
+The fonts in `fonts/` are from [Google Fonts](https://github.com/google/fonts)
+and built into the app. Their licenses, the SIL Open Font License or Apache
+2.0, are in `fonts/licenses` and ship with it. To add one, put its file and
+license there and add it to the list in `fonts.go`.
+
+## Sounds
+
+The sounds in `sounds/` are the Studio set's success, warning and error from
+[UI SFX](https://uisfx.com), in the public domain (CC0), converted to WAV.
 
 ## ffmpeg
 

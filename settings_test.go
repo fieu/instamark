@@ -1,0 +1,92 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestSettings(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	svg := filepath.Join(t.TempDir(), "logo.svg")
+	os.WriteFile(svg, []byte(testSVG), 0o600)
+	open := func() (*app, *ui.Tester) {
+		a := newApp()
+		if err := a.loadSettings(path); err != nil {
+			t.Fatal(err)
+		}
+		return a, ui.NewTester(a.view, 940, 620)
+	}
+
+	a, tt := open()
+	tt.Advance(2 * saveDelay)
+	if n := files(t, dir); len(n) != 0 {
+		t.Errorf("saved %v before any change", n)
+	}
+	tt.DropFiles(ui.Point{X: 400, Y: 300}, svg)
+	a.text.Set("© Ada")
+	a.font.Set("Pacifico")
+	a.color.Set(s.Hex("#12345678"))
+	a.position.Set(position{x: 0.123, y: 1})
+	a.size.Set(41.5)
+	a.opacity.Set(33)
+	a.repeat.Set(true)
+	a.limit.Set("20")
+	a.speed.Set("slow")
+	a.setFolder("/Volumes/Work/Done")
+	tt.Advance(2 * saveDelay)
+	want := a.settings()
+	os.Remove(svg) // the settings hold their own copy
+
+	b, tt := open()
+	if got := b.settings(); !reflect.DeepEqual(got, want) || got.SVGName != "logo.svg" {
+		t.Errorf("restored %+v, want %+v", got, want)
+	}
+	if b.mark.Peek() == nil {
+		t.Error("the SVG shows no watermark")
+	}
+
+	// A change right before quitting, saved without the timer.
+	b.kind.Set(textMark)
+	tt.Frame()
+	if err := b.saveSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := open(); c.kind.Peek() != textMark || c.logo.Peek() == nil {
+		t.Error("the last change is lost, or the SVG with it")
+	}
+	if n := files(t, dir); len(n) != 1 {
+		t.Errorf("files left: %v", n)
+	}
+}
+
+func TestSettingsDamaged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	defaults := newApp().settings()
+	for data, valid := range map[string]bool{
+		"":          false,
+		`{"text": `: false,
+		`{}`:        true,
+		`{"limitMB": "7", "speed": "warp", "font": "Gone", "color": "mauve", "svg": "bm90IGFuIFNWRw=="}`: true,
+	} {
+		os.WriteFile(path, []byte(data), 0o600)
+		a := newApp()
+		if err := a.loadSettings(path); (err == nil) != valid {
+			t.Errorf("%s: error %v", data, err)
+		}
+		if got := a.settings(); !reflect.DeepEqual(got, defaults) {
+			t.Errorf("%s: %+v, want the defaults", data, got)
+		}
+	}
+	os.WriteFile(path, []byte(`{"x": -4, "y": 9, "size": 1e9, "opacity": -1}`), 0o600)
+	a := newApp()
+	a.loadSettings(path)
+	if got := a.settings(); got.X != 0 || got.Y != 1 || got.Size != 100 || got.Opacity != minOpacity {
+		t.Errorf("out of range: %+v", got)
+	}
+}

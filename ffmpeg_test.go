@@ -118,7 +118,7 @@ func TestExport(t *testing.T) {
 			draw.Draw(mark, mark.Bounds(), image.NewUniform(orange), image.Point{}, draw.Src)
 			at := image.Pt(200, 100)
 			last := -1.0
-			out, err := v.export(ctx, ffmpeg, mark, at, func(p float64) { last = p })
+			out, err := v.export(ctx, ffmpeg, "", mark, at, encoding{speed: defaultSpeed}, func(p float64) { last = p })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +148,7 @@ func TestExport(t *testing.T) {
 			if has := bytes.Contains(info, []byte("Audio: aac")); has != tt.audio {
 				t.Errorf("audio %v, want %v", has, tt.audio)
 			}
-			if again, err := v.export(ctx, ffmpeg, mark, at, func(float64) {}); err != nil || filepath.Base(again) != "a-instamark-2.mp4" {
+			if again, err := v.export(ctx, ffmpeg, "", mark, at, encoding{speed: defaultSpeed}, func(float64) {}); err != nil || filepath.Base(again) != "a-instamark-2.mp4" {
 				t.Errorf("a second export saved %s, %v", again, err)
 			}
 			if n := files(t, filepath.Dir(path)); len(n) != 3 {
@@ -165,17 +165,19 @@ func TestExportCanceled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	_, err = v.export(ctx, ffmpeg, image.NewRGBA(image.Rect(0, 0, 10, 10)), image.Point{}, func(p float64) {
-		if p >= 0 {
-			cancel()
+	for _, enc := range []encoding{{speed: defaultSpeed}, {limit: 1_000_000, speed: defaultSpeed}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		_, err = v.export(ctx, ffmpeg, "", image.NewRGBA(image.Rect(0, 0, 10, 10)), image.Point{}, enc, func(p float64) {
+			if p >= 0 {
+				cancel()
+			}
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("error %v", err)
 		}
-	})
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("error %v", err)
-	}
-	if n := files(t, filepath.Dir(path)); len(n) != 1 {
-		t.Errorf("files left: %v", n)
+		if n := files(t, filepath.Dir(path)); len(n) != 1 {
+			t.Errorf("files left: %v", n)
+		}
 	}
 }
 
@@ -245,4 +247,6 @@ func TestRealDownload(t *testing.T) {
 	}
 	t.Setenv("INSTAMARK_FFMPEG", ffmpeg)
 	t.Run("Export", TestExport)
+	t.Run("ExportLimit", TestExportLimit)
+	t.Run("FrameAt", TestFrameAt)
 }

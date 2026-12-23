@@ -1,0 +1,68 @@
+# Pushing a tag such as v1.2.0 tests the app, builds it for macOS and Windows
+# with the tag's version, and publishes the installers as a GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, install: brew install ffmpeg }
+          - { os: windows-latest, install: choco install ffmpeg -y --no-progress }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Without it, the tests that need ffmpeg would be skipped.
+      - name: Install ffmpeg
+        run: ${{ matrix.install }} && ffmpeg -version
+      - run: go vet ./...
+      - run: go test ./...
+        env:
+          INSTAMARK_DOWNLOAD: 1 # also test the ffmpeg that the app downloads
+
+  release:
+    name: Build and release
+    needs: test
+    runs-on: macos-latest # signing and disk images need macOS
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install NSIS, for the Windows installer
+        run: brew install makensis
+      - name: Build
+        env:
+          LANG: en_US.UTF-8 # makensis fails without it
+        run: go tool mygo build -platform darwin/universal,windows/amd64 -version "$GITHUB_REF_NAME"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(build/darwin-universal/*.dmg build/windows-amd64/*-setup-*.exe)
+          # The release exists already if the tag was made on its page, or if
+          # this job runs again.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag --generate-notes
+          fi

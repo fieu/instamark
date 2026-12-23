@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
+	"image"
+	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -32,9 +33,28 @@ const (
 // logo is an SVG file chosen as the watermark.
 type logo struct {
 	name    string
+	data    []byte
 	mark    *watermark
 	warning string
 }
+
+func newLogo(name string, data []byte) (*logo, error) {
+	mark, err := svgWatermark(data)
+	if err != nil {
+		return nil, err
+	}
+	l := &logo{name: name, data: data, mark: mark}
+	if missing := mark.svg.Unsupported(); len(missing) > 0 {
+		l.warning = "Not shown: " + strings.Join(missing, ", ")
+	}
+	return l, nil
+}
+
+// The least the sliders go to, in percent.
+const (
+	minSize    = 5
+	minOpacity = 10
+)
 
 // app is the state the window shows, in signals: the elements that show them
 // change as they do. Only the main thread touches it.
@@ -42,47 +62,90 @@ type app struct {
 	win *mygo.Window
 	ctx *ui.Context
 
-	phase    *ui.Signal[phase]
-	problem  *ui.Signal[string]  // what went wrong last, or ""
-	activity *ui.Signal[string]  // what opening is doing
-	progress *ui.Signal[float64] // of opening or exporting, negative when unknown
-	video    *ui.Signal[*video]
-	saved    *ui.Signal[string] // the exported file
-	retry    *ui.Signal[string] // a video that did not open
+	phase     *ui.Signal[phase]
+	problem   *ui.Signal[string]      // what went wrong last, or ""
+	activity  *ui.Signal[string]      // what opening or exporting is doing
+	progress  *ui.Signal[float64]     // of opening or exporting, negative when unknown
+	items     *ui.Signal[[]*item]     // the videos to watermark
+	video     *ui.Signal[*video]      // the one of them that the preview shows
+	at        *ui.Signal[float64]     // the time to show of it, in seconds
+	frame     *ui.Signal[*image.RGBA] // its frame there, once read
+	remaining *ui.Signal[string]      // the time an export still takes, or ""
+	retry     *ui.Signal[bool]        // whether ffmpeg is still to be found
 
-	kind     *ui.Signal[int]
-	text     *ui.Signal[string]
-	color    *ui.Signal[s.Color]
-	logo     *ui.Signal[*logo]
-	position *ui.Signal[int]
-	size     *ui.Signal[float64]
-	opacity  *ui.Signal[float64]
-	mark     *ui.Memo[*watermark] // nil when there is none yet
+	kind       *ui.Signal[int]
+	text       *ui.Signal[string]
+	font       *ui.Signal[string] // the name of one of fonts
+	color      *ui.Signal[s.Color]
+	logo       *ui.Signal[*logo]
+	position   *ui.Signal[position]
+	size       *ui.Signal[float64]
+	opacity    *ui.Signal[float64]
+	repeat     *ui.Signal[bool]
+	limit      *ui.Signal[string]   // the value of one of limits
+	speed      *ui.Signal[string]   // and of speeds
+	folder     *ui.Signal[string]   // to save in, or "" for next to the originals
+	lastFolder *ui.Signal[string]   // the one chosen last
+	mark       *ui.Memo[*watermark] // nil when there is none yet
+
+	settingsPath string // where the settings are saved, or "" to not
+	unsaved      bool   // the settings changed since
 
 	ffmpeg string // its path, once found
 	cancel context.CancelFunc
 	jobs   sync.WaitGroup
 
+	inspecting bool            // the details of a video are being read
+	seeking    bool            // a frame is being read
+	shownAt    float64         // the time of the frame shown
+	life       context.Context // until stop
+	end        context.CancelFunc
+
 	findFFmpeg func(ctx context.Context, progress func(float64)) (string, error)
+
+	// What reaches the user outside the window. main sets them; by default
+	// they do nothing.
+	play     func(sound)
+	reveal   func(paths []string) error // in the file manager
+	notify   func(title, body string)
+	starting func()                 // an export starts
+	showWork func(mygo.ProgressBar) // on the app's icon
 }
 
 func newApp() *app {
+	life, end := context.WithCancel(context.Background())
 	return &app{
-		phase:    ui.NewSignal(empty),
-		problem:  ui.NewSignal(""),
-		activity: ui.NewSignal(""),
-		progress: ui.NewSignal(-1.0),
-		video:    ui.NewSignal[*video](nil),
-		saved:    ui.NewSignal(""),
-		retry:    ui.NewSignal(""),
-		kind:     ui.NewSignal(textMark),
-		text:     ui.NewSignal(""),
-		color:    ui.NewSignal(s.Hex("#ffffff")),
-		logo:     ui.NewSignal[*logo](nil),
-		position: ui.NewSignal(8),
-		size:     ui.NewSignal(25.0),
-		opacity:  ui.NewSignal(70.0),
-		cancel:   func() {},
+		life:       life,
+		end:        end,
+		phase:      ui.NewSignal(empty),
+		problem:    ui.NewSignal(""),
+		activity:   ui.NewSignal(""),
+		progress:   ui.NewSignal(-1.0),
+		items:      ui.NewSignalFunc[[]*item](nil, nil),
+		video:      ui.NewSignal[*video](nil),
+		at:         ui.NewSignal(0.0),
+		frame:      ui.NewSignal[*image.RGBA](nil),
+		remaining:  ui.NewSignal(""),
+		retry:      ui.NewSignal(false),
+		kind:       ui.NewSignal(textMark),
+		text:       ui.NewSignal(""),
+		font:       ui.NewSignal(fonts[0].name),
+		color:      ui.NewSignal(s.Hex("#ffffff")),
+		logo:       ui.NewSignal[*logo](nil),
+		position:   ui.NewSignal(preset(8)),
+		size:       ui.NewSignal(25.0),
+		opacity:    ui.NewSignal(70.0),
+		repeat:     ui.NewSignal(false),
+		limit:      ui.NewSignal(""),
+		speed:      ui.NewSignal(defaultSpeed),
+		folder:     ui.NewSignal(""),
+		lastFolder: ui.NewSignal(""),
+		cancel:     func() {},
+		play:       func(sound) {},
+		reveal:     func([]string) error { return nil },
+		notify:     func(string, string) {},
+		starting:   func() {},
+		showWork:   func(mygo.ProgressBar) {},
 		findFFmpeg: func(ctx context.Context, progress func(float64)) (string, error) {
 			cache, err := mygo.App.Path(mygo.PathCache)
 			if err != nil {
@@ -94,7 +157,12 @@ func newApp() *app {
 }
 
 func (a *app) placement() placement {
-	return placement{a.position.Get(), a.size.Get(), a.opacity.Get()}
+	return placement{a.position.Get(), a.size.Get(), a.opacity.Get(), a.repeat.Get()}
+}
+
+// peekPlacement is placement for where nothing follows its changes.
+func (a *app) peekPlacement() placement {
+	return placement{a.position.Peek(), a.size.Peek(), a.opacity.Peek(), a.repeat.Peek()}
 }
 
 // start runs work on a goroutine, canceling what ran before. done runs on the
@@ -117,18 +185,33 @@ func (a *app) start[T any](work func(ctx context.Context) (T, error), done func(
 // stop cancels the work under way and waits for it to clean up.
 func (a *app) stop() {
 	a.cancel()
+	a.end()
 	a.jobs.Wait()
 }
 
-// report sets the progress shown, from any goroutine.
-func (a *app) report(ctx context.Context) func(float64) {
+// onMain returns a function that runs fn on the main thread, from any goroutine,
+// until ctx is canceled.
+func (a *app) onMain(ctx context.Context, fn func(float64)) func(float64) {
 	return func(p float64) {
 		a.ctx.Post(func() {
 			if ctx.Err() == nil {
-				a.progress.Set(p)
+				fn(p)
 			}
 		})
 	}
+}
+
+// work is the progress to show on the app's icon: of exporting, or of the
+// download of ffmpeg. Opening a video is over too soon to show.
+func (a *app) work() mygo.ProgressBar {
+	p, percent := a.phase.Get(), math.Round(100*a.progress.Get())
+	switch {
+	case p == exporting && percent < 0:
+		return mygo.ProgressBar{State: mygo.ProgressIndeterminate}
+	case p == exporting, p == opening && percent >= 0:
+		return mygo.ProgressBar{State: mygo.ProgressNormal, Value: percent / 100}
+	}
+	return mygo.ProgressBar{}
 }
 
 func (a *app) busy() bool {
@@ -137,157 +220,85 @@ func (a *app) busy() bool {
 }
 
 // drop takes files dropped on the window: an SVG is the watermark, anything
-// else the video.
+// else a video.
 func (a *app) drop(files []string) {
 	if a.busy() {
 		return
 	}
 	a.problem.Set("")
+	var logos, videos []string
 	for _, path := range files {
 		if strings.EqualFold(filepath.Ext(path), ".svg") {
-			a.openLogo(path)
-			break
+			logos = append(logos, path)
+		} else {
+			videos = append(videos, path)
 		}
 	}
-	for _, path := range files {
-		if !strings.EqualFold(filepath.Ext(path), ".svg") {
-			a.openVideo(path)
-			break
-		}
+	if len(videos) > 0 {
+		a.add(videos)
 	}
-}
-
-func (a *app) openVideo(path string) {
-	a.problem.Set("")
-	a.retry.Set("")
-	a.phase.Set(opening)
-	a.activity.Set("Opening video…")
-	a.progress.Set(-1)
-	known := a.ffmpeg
-	type opened struct {
-		ffmpeg string
-		video  *video
+	if len(logos) > 0 {
+		a.openLogo(logos[0])
 	}
-	a.start(func(ctx context.Context) (o opened, err error) {
-		o.ffmpeg = known
-		if known == "" {
-			report := a.report(ctx)
-			o.ffmpeg, err = a.findFFmpeg(ctx, func(p float64) {
-				a.ctx.Post(func() {
-					if ctx.Err() == nil {
-						a.activity.Set("Downloading ffmpeg, needed only once…")
-					}
-				})
-				report(p)
-			})
-			if err != nil {
-				return o, err
-			}
-		}
-		o.video, err = openVideo(ctx, o.ffmpeg, path)
-		return o, err
-	}, func(o opened, err error) {
-		a.ffmpeg = o.ffmpeg
-		if err != nil {
-			a.problem.Set(err.Error())
-			if o.ffmpeg == "" {
-				a.retry.Set(path)
-			}
-			a.leave()
-			return
-		}
-		a.video.Set(o.video)
-		a.phase.Set(editing)
-	})
-}
-
-// leave goes back to where the user was before opening or exporting.
-func (a *app) leave() {
-	if a.video.Peek() == nil {
-		a.phase.Set(empty)
-	} else {
-		a.phase.Set(editing)
-	}
-}
-
-func (a *app) stopWork() {
-	a.cancel()
-	a.leave()
 }
 
 func (a *app) openLogo(path string) {
 	name := filepath.Base(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.problem.Set("Could not open the SVG: " + err.Error())
+		a.fail("Could not open the SVG: " + err.Error())
 		return
 	}
-	mark, err := svgWatermark(data)
+	l, err := newLogo(name, data)
 	if err != nil {
-		a.problem.Set(fmt.Sprintf("“%s” is not an SVG Instamark can read.", name))
+		a.fail(fmt.Sprintf("“%s” is not an SVG Instamark can read.", name))
 		return
 	}
-	l := &logo{name: name, mark: mark}
-	if missing := mark.svg.Unsupported(); len(missing) > 0 {
-		l.warning = "Not shown: " + strings.Join(missing, ", ")
-	}
-	a.problem.Set("")
 	a.logo.Set(l)
 	a.kind.Set(svgMark)
 }
 
-// choose asks for a file with one of the extensions, and opens it.
-func (a *app) choose(title, kind string, open func(string), extensions ...string) {
+// choose asks for files with one of the extensions, and opens them.
+func (a *app) choose(title, kind string, multiple bool, open func([]string), extensions ...string) {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent:  a.win,
-			Title:   title,
-			Filters: []mygo.FileFilter{{Name: kind, Extensions: extensions}},
+			Parent:   a.win,
+			Title:    title,
+			Multiple: multiple,
+			Filters:  []mygo.FileFilter{{Name: kind, Extensions: extensions}},
 		})
 		a.ctx.Post(func() {
 			if err != nil {
-				a.problem.Set(err.Error())
+				a.fail(err.Error())
 			} else if len(paths) > 0 && !a.busy() {
-				open(paths[0])
+				a.problem.Set("")
+				open(paths)
 			}
 		})
 	}()
 }
 
-func (a *app) chooseVideo() {
-	a.choose("Choose a video", "Videos", a.openVideo, "mp4", "mov", "m4v", "mkv", "webm", "avi", "mpg", "mpeg", "ts", "mts", "wmv", "flv", "3gp")
+func (a *app) chooseVideos() {
+	a.choose("Choose videos", "Videos", true, a.add, "mp4", "mov", "m4v", "mkv", "webm", "avi", "mpg", "mpeg", "ts", "mts", "wmv", "flv", "3gp")
 }
 
-func (a *app) chooseLogo() { a.choose("Choose an SVG", "SVG images", a.openLogo, "svg") }
+func (a *app) chooseLogo() {
+	a.choose("Choose an SVG", "SVG images", false, func(paths []string) { a.openLogo(paths[0]) }, "svg")
+}
 
-func (a *app) export() {
-	v, mark, p := a.video.Peek(), a.mark.Peek(), placement{a.position.Peek(), a.size.Peek(), a.opacity.Peek()}
-	if v == nil || mark == nil {
-		return
+// markRect is where the watermark is in the video shown, empty when there is
+// none, or no single one.
+func (a *app) markRect() image.Rectangle {
+	if v := a.video.Peek(); v != nil && a.mark.Peek() != nil && !a.repeat.Peek() {
+		return a.rectIn(v.size)
 	}
-	r := p.place(v.size, mark.w, mark.h)
-	img := mark.draw(r.Size(), p.opacity)
-	ffmpeg := a.ffmpeg
-	a.problem.Set("")
-	a.progress.Set(-1)
-	a.phase.Set(exporting)
-	a.start(func(ctx context.Context) (string, error) {
-		return v.export(ctx, ffmpeg, img, r.Min, a.report(ctx))
-	}, func(path string, err error) {
-		if err != nil {
-			a.problem.Set(err.Error())
-			a.phase.Set(editing)
-			return
-		}
-		a.saved.Set(path)
-		a.phase.Set(saved)
-	})
+	return image.Rectangle{}
 }
 
-func (a *app) reset() {
-	a.problem.Set("")
-	a.video.Set(nil)
-	a.phase.Set(empty)
+// rectIn is where the watermark goes in a video of the size frame.
+func (a *app) rectIn(frame image.Point) image.Rectangle {
+	mark := a.mark.Peek()
+	return a.peekPlacement().place(frame, mark.w, mark.h)
 }
 
 var (
@@ -298,9 +309,11 @@ var (
 	small   = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	danger  = s.Of(s.FontSize(13), s.TextColor(s.Palette.Danger))
 	zone    = s.Of(fill, center, s.Gap(14), s.Padding(24), s.Radius(14), s.BorderWidth(2), s.BorderStyle(s.Dashed), s.BorderColor(s.Palette.Border))
-	stage   = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), center, s.Padding(20), s.Background(s.Palette.Surface))
-	panel   = s.Of(s.Width(280), s.Shrink(0), s.Height(s.Fill), s.Padding(20), s.Gap(18))
+	stage   = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Gap(16), s.Padding(20), s.Background(s.Palette.Surface))
+	panel   = s.Of(s.Width(280), s.Shrink(0), s.Height(s.Fill))
 	cell    = s.Of(s.Grow(1), s.Height(30), s.Padding(0), center)
+	quiet   = s.Of(s.Height(30), s.Shrink(0), s.BorderWidth(0), s.Background(s.Transparent))
+	row     = s.Of(quiet, s.Height(44), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Padding(0, 6), s.Gap(10), s.Justify(s.Start), s.Checked(s.Background(s.Palette.SurfacePressed)))
 	chosen  = s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
 )
 
@@ -315,7 +328,7 @@ func (a *app) view() {
 	a.ctx = ui.Current()
 	a.mark = ui.NewMemo(func() *watermark {
 		if a.kind.Get() == textMark {
-			return textWatermark(a.text.Get(), a.color.Get())
+			return textWatermark(a.text.Get(), fontNamed(a.font.Get()), a.color.Get())
 		}
 		if l := a.logo.Get(); l != nil {
 			return l.mark
@@ -326,12 +339,13 @@ func (a *app) view() {
 	type look struct {
 		mark *watermark
 		placement
+		limit, speed, folder string
 	}
-	ui.Watch(func() look { return look{a.mark.Get(), a.placement()} }, func(look, look) {
-		if a.phase.Peek() == saved {
-			a.phase.Set(editing)
-		}
-	})
+	ui.Watch(func() look { return look{a.mark.Get(), a.placement(), a.limit.Get(), a.speed.Get(), a.folder.Get()} }, func(look, look) { a.changed() })
+
+	a.watchSettings()
+	ui.Watch(a.at.Get, func(float64, float64) { a.seek() })
+	ui.Watch(a.work, func(now, _ mygo.ProgressBar) { a.showWork(now) })
 
 	over := ui.NewSignal(false)
 	ui.Box().Style(fill, s.Background(func() s.Color {
@@ -340,12 +354,19 @@ func (a *app) view() {
 		}
 		return s.Palette.Background
 	})).OnFileDrop(a.drop).OnFileDragOver(over.Set).Children(func() {
-		ui.Dynamic(func() {
-			switch p := a.phase.Get(); {
-			case p == opening:
-				a.openingView()
-			case a.video.Get() == nil:
+		// The editor stays as it is while the phase or the video changes.
+		ui.DynamicOn(func() phase {
+			switch p := a.phase.Get(); p {
+			case empty, opening:
+				return p
+			}
+			return editing
+		}, func(p phase) {
+			switch p {
+			case empty:
 				a.emptyView()
+			case opening:
+				a.openingView()
 			default:
 				a.editor()
 			}
@@ -356,9 +377,9 @@ func (a *app) view() {
 func (a *app) emptyView() {
 	ui.Column().Style(fill, s.Padding(24)).Children(func() {
 		ui.Column().Style(zone).Children(func() {
-			ui.Text("Drop a video here").Style(heading)
-			ui.Text("Add a text or SVG watermark and save a copy. Your original stays as it is.").Style(muted, s.TextAlign(s.Center))
-			ui.PrimaryButton("Choose Video…").OnClick(a.chooseVideo)
+			ui.Text("Drop videos here").Style(heading)
+			ui.Text("Add a text or SVG watermark and save copies. Your originals stay as they are.").Style(muted, s.TextAlign(s.Center))
+			ui.PrimaryButton("Choose Videos…").OnClick(a.chooseVideos)
 			ui.Text(func() string {
 				if l := a.logo.Get(); l != nil {
 					return "Watermark: " + l.name
@@ -366,8 +387,8 @@ func (a *app) emptyView() {
 				return ""
 			}).Style(small).Hidden(func() bool { return a.logo.Get() == nil })
 			a.problemText()
-			ui.Button("Try Again").OnClick(func() { a.openVideo(a.retry.Peek()) }).
-				Hidden(func() bool { return a.retry.Get() == "" })
+			ui.Button("Try Again").OnClick(func() { a.show(a.items.Peek()[0]) }).
+				Hidden(func() bool { return !a.retry.Get() })
 		})
 	})
 }
@@ -385,30 +406,88 @@ func (a *app) problemText() {
 }
 
 func (a *app) editor() {
-	v := a.video.Peek()
 	preview := ui.NewMemo(func() ui.ImageSource {
-		return ui.NewBitmap(a.mark.Get().preview(v.frame, v.size, a.placement()))
+		v := a.video.Get()
+		if v == nil {
+			return nil
+		}
+		return ui.NewBitmap(a.mark.Get().preview(a.frame.Get(), v.size, a.placement()))
 	})
 	ui.Row().Style(fill).Children(func() {
-		ui.Box().Style(stage).Children(func() {
-			ui.Image(preview).Label("Preview").Style(fill)
+		ui.Column().Style(stage).Children(func() {
+			a.draggable(ui.Image(preview).Label("Preview").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)))
+			a.timeline()
+			a.list()
 		})
 		ui.Column().Style(panel).Children(func() {
-			ui.Column().Style(s.Gap(18)).Disabled(a.busy).Children(a.controls)
-			ui.Spacer()
-			a.problemText()
-			ui.Dynamic(a.footer)
+			// In a low window the controls scroll, and the buttons stay in view.
+			ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Column().Style(s.Padding(20), s.Gap(18)).Disabled(a.busy).Children(a.controls)
+			})
+			ui.Column().Style(s.Padding(12, 20, 20), s.Gap(12)).Children(func() {
+				a.problemText()
+				ui.Dynamic(a.footer)
+			})
 		})
 	})
+}
+
+// draggable lets the pointer move the watermark in the preview el shows.
+func (a *app) draggable(el ui.Element) {
+	const slack = 8 // DIPs around a small watermark that take hold of it too
+	over, dragging := ui.NewSignal(false), ui.NewSignal(false)
+	var held image.Point // from the watermark's corner to the pointer
+	el.OnPointer(func(e ui.PointerEvent) {
+		// The frame is centered in the element, as large as fits.
+		v, box := a.video.Peek(), el.Bounds()
+		if v == nil {
+			return
+		}
+		size := v.size
+		scale := min(float64(box.W)/float64(size.X), float64(box.H)/float64(size.Y))
+		if scale <= 0 {
+			return
+		}
+		at := image.Pt(
+			int((float64(e.X)-float64(box.W)/2)/scale)+size.X/2,
+			int((float64(e.Y)-float64(box.H)/2)/scale)+size.Y/2,
+		)
+		mark := a.markRect()
+		over.Set(!mark.Empty() && !a.busy() && at.In(mark.Inset(-int(slack/scale))))
+		switch e.Kind {
+		case ui.PointerPress:
+			if e.Button == 0 && over.Peek() {
+				held = at.Sub(mark.Min)
+				dragging.Set(true)
+			}
+		case ui.PointerMove:
+			if dragging.Peek() {
+				a.position.Set(dragged(at.Sub(held), mark.Size(), size))
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging.Set(false)
+		}
+	}).Style(s.Cursor(func() s.CursorShape {
+		switch {
+		case dragging.Get():
+			return s.CursorGrabbing
+		case over.Get():
+			return s.CursorGrab
+		}
+		return s.CursorDefault
+	}))
 }
 
 func (a *app) controls() {
 	ui.Segmented(a.kind, "Text", "SVG").FillEqually().Label("Watermark type")
 	ui.Dynamic(func() {
 		if a.kind.Get() == textMark {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.TextInput(a.text).Placeholder("Your watermark").Label("Watermark text").AutoFocus().Style(s.Grow(1), s.MinWidth(0))
-				ui.ColorWell(a.color).Label("Text color")
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.TextInput(a.text).Placeholder("Your watermark").Label("Watermark text").AutoFocus()
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					a.fontPicker()
+					ui.ColorWell(a.color).Label("Text color")
+				})
 			})
 			return
 		}
@@ -427,23 +506,78 @@ func (a *app) controls() {
 			}).Style(small).Hidden(func() bool { l := a.logo.Get(); return l != nil && l.warning == "" })
 		})
 	})
-	ui.Column().Style(s.Gap(6)).Children(func() {
-		ui.Text("Position").Style(small)
+	ui.Checkbox(a.repeat, "Repeat across the video")
+	ui.Column().Style(s.Gap(6)).Disabled(a.repeat).Children(func() {
+		ui.Text("Position (or drag it on the video)").Style(small)
 		for row := range 3 {
 			ui.Row().Style(s.Gap(6)).Children(func() {
 				for col := range 3 {
 					i := row*3 + col
 					ui.Button("").Label(positions[i]).Tooltip(positions[i]).
-						Checked(func() bool { return a.position.Get() == i }).
-						OnClick(func() { a.position.Set(i) }).
+						Checked(func() bool { return a.position.Get() == preset(i) }).
+						OnClick(func() { a.position.Set(preset(i)) }).
 						Style(cell, chosen).
 						Children(func() { ui.Text("•") })
 				}
 			})
 		}
 	})
-	slider("Size", a.size, 5)
-	slider("Opacity", a.opacity, 10)
+	slider("Size", a.size, minSize)
+	slider("Opacity", a.opacity, minOpacity)
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		menu("File size", a.limit, limits, "Smaller files are for sharing, on Discord or WhatsApp for example. The picture shrinks as far as it must to stay sharp.")
+		menu("Speed", a.speed, speeds, "Taking more time over a video makes it look better at the same file size.")
+		a.saveTo()
+	})
+}
+
+// fontPicker is a ui.Select whose options show in their own fonts.
+func (a *app) fontPicker() {
+	face := func(f font) s.Attr {
+		if f.file == "" {
+			return s.Of()
+		}
+		return s.Of(s.Font(f.name), s.FontWeight(f.weight))
+	}
+	sel := ui.SelectBase(a.font)
+	sel.Trigger.Label("Font").Style(s.Grow(1), s.MinWidth(0), s.Height(30), s.Padding(0, 10), s.Gap(8),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Radius(6),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
+		ui.DynamicOn(a.font.Get, func(name string) {
+			ui.Text(name).Style(s.SingleLine(true), s.MinWidth(0), face(fontNamed(name)))
+		})
+		ui.Box().Style(s.Width(10), s.Height(10), s.Shrink(0)).Draw(func(p *ui.Painter, r ui.Rect) { // ui.Select's arrow
+			var arrow ui.Path
+			arrow.MoveTo(r.X+r.W*0.1, r.Y+r.H*0.3).LineTo(r.X+r.W*0.5, r.Y+r.H*0.7).LineTo(r.X+r.W*0.9, r.Y+r.H*0.3)
+			p.StrokePath(&arrow, 1.5, s.Palette.TextMuted)
+		})
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.Style(s.Padding(4), s.Radius(8), s.MinWidth(200), s.Overflow(s.Scroll),
+			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.16)}))
+		for _, f := range fonts {
+			sel.Item(f.name).Label(f.name).Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(0, 10), s.Height(30), s.Shrink(0), s.Radius(5),
+				s.Checked(s.Background(s.Palette.SurfacePressed)),
+				s.Focused(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))).Children(func() {
+				ui.Text(f.name).Style(s.FontSize(16), face(f))
+			})
+		}
+	})
+}
+
+// menu is a row with a name and a drop-down of choices.
+func menu(name string, value *ui.Signal[string], choices []choice, tip string) {
+	var values []string
+	names := map[string]string{}
+	for _, c := range choices {
+		values = append(values, c.value)
+		names[c.value] = c.name
+	}
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(name).Style(small, s.Width(54), s.Shrink(0))
+		ui.SelectNamed(value, values, func(v string) string { return names[v] }).Label(name).Tooltip(tip).Style(s.Grow(1), s.MinWidth(0))
+	})
 }
 
 func slider(name string, value *ui.Signal[float64], lo float64) {
@@ -461,36 +595,40 @@ func (a *app) footer() {
 	case exporting:
 		ui.Column().Style(s.Gap(10)).Children(func() {
 			ui.Text(func() string {
-				if p := a.progress.Get(); p >= 0 {
-					return fmt.Sprintf("Adding watermark… %.0f%%", p*100)
+				if left := a.remaining.Get(); left != "" {
+					return a.activity.Get() + " · " + left
 				}
-				return "Adding watermark…"
+				return a.activity.Get() + "…"
 			}).Style(small)
 			ui.ProgressBar(a.progress).Label("Adding watermark")
 			ui.Button("Cancel").OnClick(a.stopWork)
 		})
 	case saved:
 		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.Text("Saved next to the original").Style(s.FontWeight(s.Bold))
-			ui.Text(filepath.Base(a.saved.Peek())).Style(small)
-			ui.PrimaryButton(revealLabel()).OnClick(func() {
-				if err := mygo.Shell.RevealItem(a.saved.Peek()); err != nil {
-					a.problem.Set(err.Error())
-				}
-			})
-			ui.Button("New Video").OnClick(a.reset)
+			out, bad := a.exported(), a.left()
+			title, detail := fmt.Sprintf("%d videos saved", len(out)), a.where()
+			switch {
+			case bad > 0:
+				title = fmt.Sprintf("%d of %d videos saved", len(out), len(out)+bad)
+			case len(out) == 1:
+				title, detail = "Video saved", filepath.Base(out[0])
+			}
+			ui.Text(title).Style(s.FontWeight(s.Bold))
+			ui.Text(detail).Style(small)
+			ui.PrimaryButton(revealLabel()).OnClick(func() { a.revealAll(a.exported()...) })
+			if bad > 0 {
+				ui.Button("Try Failed Again").OnClick(a.export)
+			}
+			ui.Button("New Videos").OnClick(a.reset)
 		})
 	default:
 		ui.Column().Style(s.Gap(10)).Children(func() {
-			ui.PrimaryButton("Add Watermark").Disabled(func() bool { return a.mark.Get() == nil }).OnClick(a.export)
-			ui.Button("Change Video").OnClick(a.reset)
+			ui.PrimaryButton(func() string {
+				if n := a.left(); n > 1 {
+					return fmt.Sprintf("Add Watermark to %d Videos", n)
+				}
+				return "Add Watermark"
+			}).Disabled(func() bool { return a.mark.Get() == nil || a.left() == 0 }).OnClick(a.export)
 		})
 	}
-}
-
-func revealLabel() string {
-	if runtime.GOOS == "darwin" {
-		return "Show in Finder"
-	}
-	return "Show in Folder"
 }

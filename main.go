@@ -3,6 +3,7 @@ package main
 
 import (
 	"log"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -10,19 +11,39 @@ import (
 
 func main() {
 	a := newApp()
+	if err := loadFonts(); err != nil {
+		log.Print("fonts: ", err) // their text shows in the system's font
+	}
+	a.play, a.notify, a.starting = playSound, a.showNotification, askToNotify
+	a.reveal = revealFiles
+	a.showWork = func(p mygo.ProgressBar) {
+		if a.win != nil {
+			a.win.SetProgressBar(p)
+		}
+	}
+	mygo.App.OnDidBecomeActive(func() { mygo.ClearNotifications() }) // seen in the window
 	mygo.App.WhenReady(func() {
+		// Without its settings the app still works, from the defaults.
+		if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {
+			log.Print("settings: ", err)
+		} else if err := a.loadSettings(filepath.Join(dir, "settings.json")); err != nil {
+			log.Print("settings: ", err)
+		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Instamark",
 			Width:     940,
-			Height:    620,
+			Height:    720,
 			MinWidth:  720,
-			MinHeight: 560,
+			MinHeight: 600,
 			StateKey:  "main",
 			Content:   ui.View(a.view),
 		})
 	})
 	err := mygo.App.Run()
-	a.stop() // an export under way leaves no partial file
+	a.stop()                                 // an export under way leaves no partial file
+	if err := a.saveSettings(); err != nil { // changed right before quitting
+		log.Print("settings: ", err)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
