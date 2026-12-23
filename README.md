@@ -191,13 +191,13 @@ prerelease is not offered to them.
 This downloads ffmpeg and exports a video with it:
 
 ```sh
-INSTAMARK_DOWNLOAD=1 go test -run RealDownload .
+INSTAMARK_DOWNLOAD=1 go test -run RealDownload ./internal/video
 ```
 
 In PowerShell:
 
 ```powershell
-$env:INSTAMARK_DOWNLOAD = 1; go test -run RealDownload .
+$env:INSTAMARK_DOWNLOAD = 1; go test -run RealDownload ./internal/video
 ```
 
 ### Social preview
@@ -217,21 +217,27 @@ Then upload it on GitHub, under Settings → General → Social preview.
 
 | | |
 | --- | --- |
-| `encode.go` | Exports, and fitting a file size limit (`fitIn`) |
-| `codec.go` | Encoding with the video chip or the processor |
-| `hdr.go` | HDR |
-| `trim.go` | Trimming |
-| `update.go` | Updates, and asking before quitting stops an export |
-| `fonts.go` | The fonts. To add one, put its file in `fonts/` and its license in `fonts/licenses/`, and add it to the list here |
+| `main.go` | Starts the app |
+| `internal/app` | The window: its state, views, settings, saved watermarks and updates |
+| `internal/video` | Opening, trimming and exporting videos, with HDR, the video chip and file size limits |
+| `internal/watermark` | Text and image watermarks, where they go, and the fonts |
+| `internal/ffmpeg` | Finding, downloading and running ffmpeg |
+| `internal/mediatest` | Videos and pictures for the tests |
+
+The window uses the other packages, and none of them uses it. `internal/video` and
+`internal/ffmpeg` do not use MyGo.
+
+To add a font, put its file in `internal/watermark/fonts/` and its license in
+`licenses/` there, and add it to the list in `internal/watermark/fonts.go`.
 
 ## Credits
 
-- **Fonts:** built into the app from `fonts/`. They are from [Google Fonts](https://github.com/google/fonts), under the SIL
+- **Fonts:** built into the app from `internal/watermark/fonts/`. They are from [Google Fonts](https://github.com/google/fonts), under the SIL
   Open Font License or Apache 2.0. Their licenses are in
-  [`fonts/licenses`](fonts/licenses) and ship with the app.
-- **Sounds:** in `sounds/`. They are the success, warning and error of the Studio set from
+  [`internal/watermark/fonts/licenses`](internal/watermark/fonts/licenses) and ship with the app.
+- **Sounds:** in `internal/app/sounds/`. They are the success, warning and error of the Studio set from
   [UI SFX](https://uisfx.com), in the public domain (CC0), converted to WAV.
-- **Heart icon:** in `icons/`, from [Tabler Icons](https://github.com/tabler/tabler-icons),
+- **Heart icon:** in `internal/app/icons/`, from [Tabler Icons](https://github.com/tabler/tabler-icons),
   under the MIT license, which ships with the fonts'.
 - **ffmpeg:** the builds that Instamark downloads are licensed under the GPL.
 

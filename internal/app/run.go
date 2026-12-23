@@ -1,3 +1,5 @@
+// Package app is the window of Instamark: its state, views, settings, saved
+// watermarks and updates.
 package app
 
 import (

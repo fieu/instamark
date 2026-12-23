@@ -4,7 +4,7 @@ import satori from 'satori'
 import sharp from 'sharp'
 
 const here = file => new URL(file, import.meta.url)
-// Satori draws fonts/Montserrat.ttf at its thinnest, as it is a variable font.
+// Satori draws internal/watermark/fonts/Montserrat.ttf at its thinnest, as it is a variable font.
 const font = async weight => ({
   name: 'Montserrat', weight,
   data: await readFile(here(`node_modules/@fontsource/montserrat/files/montserrat-latin-${weight}-normal.woff`)),
