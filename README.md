@@ -171,7 +171,7 @@ $env:INSTAMARK_DOWNLOAD = 1; go test -run RealDownload .
 
 ### Social preview
 
-`docs/social/card.png` is the picture that links to this repo show. To change it,
+`docs/social/card.png` is the picture shown with links to this repo. To change it,
 edit `card.mjs` there and make it again, which needs [Node.js](https://nodejs.org):
 
 ```sh
