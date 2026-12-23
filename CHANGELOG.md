@@ -9,4 +9,4 @@ its version number.
   also choose **Check for Updates…** at the bottom of the window.
 - The Windows app to run without installing now comes as a `.zip`, so that it can
   update itself too.
-- Quitting during an export asks first.
+- Closing the app during an export asks first.

@@ -31,11 +31,32 @@ func TestQuitDuringExport(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			a := newApp()
 			a.phase.Set(test.phase)
+			a.video.Set(&video{})
 			asked := false
 			a.askToStop = func() bool { asked = true; return test.stop }
 			if quits := a.mayQuit(); quits != test.quits || asked != test.asks {
 				t.Errorf("quits %v, asked %v", quits, asked)
 			}
+			if exports := a.phase.Peek() == exporting; exports != (test.asks && !test.stop) {
+				t.Errorf("exporting afterwards: %v", exports)
+			}
 		})
+	}
+}
+
+func TestQuitWhileAsked(t *testing.T) {
+	a := newApp()
+	a.phase.Set(exporting)
+	a.video.Set(&video{})
+	asked := 0
+	a.askToStop = func() bool {
+		asked++
+		if asked == 1 && a.mayQuit() {
+			t.Error("quits before the answer")
+		}
+		return true
+	}
+	if !a.mayQuit() || asked != 1 {
+		t.Errorf("asked %d times", asked)
 	}
 }

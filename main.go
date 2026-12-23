@@ -43,6 +43,7 @@ func main() {
 			TitleBarHeight:  44,
 			BackgroundColor: stageColor,
 		})
+		a.guardExport()
 	})
 	err := mygo.App.Run()
 	a.stop()                                 // an export under way leaves no partial file

@@ -9,28 +9,10 @@ import (
 )
 
 // useUpdates has the app check for a new version in the background, and when
-// the user asks.
+// the user asks, also from the menu of macOS.
 func (a *app) useUpdates() {
 	mygo.Use(updater.New(updater.Options{Language: "en"})) // as the rest of the app
 	a.checkUpdate = updater.CheckForUpdates
-	a.askToStop = a.showStopQuestion
-	asking := false
-	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		// Without the window the export has nowhere to go on, and the end of the
-		// session does not wait for an answer.
-		if e.SessionEnding || a.win == nil || a.win.IsDestroyed() {
-			return
-		}
-		if asking { // already, and the answer is still to come
-			e.PreventDefault()
-			return
-		}
-		asking = true
-		if !a.mayQuit() {
-			e.PreventDefault()
-		}
-		asking = false
-	})
 	if runtime.GOOS == "darwin" {
 		mygo.App.SetMenu(menuBar())
 	}
@@ -58,10 +40,39 @@ func menuBar() *mygo.Menu {
 	})
 }
 
-// mayQuit asks before quitting, or restarting into an update, cuts off an
-// export.
+// guardExport asks before closing the window, quitting or restarting into an
+// update cuts off an export.
+func (a *app) guardExport() {
+	a.askToStop = a.showStopQuestion
+	a.win.OnClose(func(e *mygo.CloseEvent) {
+		if !e.Quitting && !a.mayQuit() { // OnBeforeQuit has asked otherwise
+			e.PreventDefault()
+		}
+	})
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		// The end of the session does not wait for an answer.
+		if !e.SessionEnding && !a.mayQuit() {
+			e.PreventDefault()
+		}
+	})
+}
+
+// mayQuit asks whether to stop the export under way, if there is one, and stops
+// it.
 func (a *app) mayQuit() bool {
-	return a.phase.Peek() != exporting || a.askToStop()
+	if a.phase.Peek() != exporting {
+		return true
+	}
+	if a.quitAsked {
+		return false // the answer is still to come
+	}
+	a.quitAsked = true
+	defer func() { a.quitAsked = false }()
+	if !a.askToStop() {
+		return false
+	}
+	a.stopWork()
+	return true
 }
 
 // showStopQuestion asks whether to stop the export under way. The export goes

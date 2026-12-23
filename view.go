@@ -136,8 +136,9 @@ type app struct {
 	starting func()                 // an export starts
 	showWork func(mygo.ProgressBar) // on the app's icon
 
-	checkUpdate func()
+	checkUpdate func()      // for a new version of the app
 	askToStop   func() bool // the export under way
+	quitAsked   bool        // askToStop waits for the answer
 }
 
 func newApp() *app {
