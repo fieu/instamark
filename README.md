@@ -224,6 +224,7 @@ Then upload it on GitHub, under Settings → General → Social preview.
 | | |
 | --- | --- |
 | `main.go` | Starts the app |
+| `icons` | The app's icon |
 | `internal/app` | The window: its state, views, settings, saved watermarks and updates |
 | `internal/video` | Opening, trimming and exporting videos, with HDR, the video chip and file size limits |
 | `internal/watermark` | Text and image watermarks, where they go, and the fonts |

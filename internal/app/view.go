@@ -531,7 +531,7 @@ func (a *app) editor() {
 						return filepath.Base(v.Path)
 					}
 					return ""
-				}).Style(small, s.MaxLines(1))
+				}).Style(small, s.MaxLines(1), s.MinWidth(0))
 			})
 			a.screen()
 			a.timeline()
