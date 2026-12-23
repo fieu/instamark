@@ -1,8 +1,6 @@
 package app
 
 import (
-	"context"
-	"errors"
 	"image"
 	"os"
 	"path/filepath"
@@ -41,6 +39,13 @@ func settle(t *testing.T, a *app, tt *ui.Tester) {
 	tt.Frame()
 }
 
+// testApp is an app that has found ffmpeg, there or not.
+func testApp(ffmpeg string) *app {
+	a := newApp()
+	a.ffmpeg = ffmpeg
+	return a
+}
+
 func click(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	if err := tt.Click(name); err != nil {
@@ -63,8 +68,7 @@ func TestView(t *testing.T) {
 	svg := filepath.Join(t.TempDir(), "Logo.SVG")
 	os.WriteFile(svg, []byte(testSVG), 0o600)
 
-	a := newApp()
-	a.findFFmpeg = func(context.Context, func(float64)) (string, error) { return ffmpeg, nil }
+	a := testApp(ffmpeg)
 	a.styleOpen.Set(true)
 	tt := ui.NewTester(a.view, 940, 620)
 	middle := ui.Point{X: 400, Y: 300}
@@ -160,43 +164,6 @@ func TestView(t *testing.T) {
 		t.Errorf("signals read once, outside any binding, at %v", u)
 	}
 	a.stop()
-}
-
-func TestFFmpegMissing(t *testing.T) {
-	a := newApp()
-	tries := 0
-	a.findFFmpeg = func(context.Context, func(float64)) (string, error) {
-		tries++
-		return "", errors.New("no network")
-	}
-	tt := ui.NewTester(a.view, 940, 620)
-	tt.DropFiles(ui.Point{X: 400, Y: 300}, "clip.mp4")
-	settle(t, a, tt)
-	if !tt.HasText("no network") {
-		t.Errorf("texts %q", tt.Texts())
-	}
-	click(t, tt, "Try Again")
-	settle(t, a, tt)
-	if tries != 2 {
-		t.Errorf("%d tries", tries)
-	}
-}
-
-func TestCancelOpening(t *testing.T) {
-	a := newApp()
-	a.findFFmpeg = func(ctx context.Context, progress func(float64)) (string, error) {
-		progress(0.5)
-		<-ctx.Done()
-		return "", ctx.Err()
-	}
-	tt := ui.NewTester(a.view, 940, 620)
-	tt.DropFiles(ui.Point{X: 400, Y: 300}, "clip.mp4")
-	click(t, tt, "Cancel")
-	a.stop()
-	tt.Frame()
-	if !tt.HasText("Drop videos here") || a.problem.Peek() != "" {
-		t.Errorf("texts %q after canceling", tt.Texts())
-	}
 }
 
 func TestCredit(t *testing.T) {

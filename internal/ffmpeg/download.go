@@ -18,35 +18,55 @@ import (
 )
 
 // build is a zip archive with a static ffmpeg to download.
-type build struct{ url, sha256 string }
+type build struct {
+	url, sha256 string
+	from        string // the site, as people know it
+	megabytes   int    // of the archive
+}
 
 var (
-	windowsBuild = build{"https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip", "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"}
+	windowsBuild = build{"https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip", "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd", "github.com/GyanD/codexffmpeg", 119}
 
 	builds = map[string]build{
-		"darwin/arm64":  {"https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip", "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"},
-		"darwin/amd64":  {"https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip", "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e"},
+		"darwin/arm64":  {"https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip", "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1", "ffmpeg.martin-riedl.de", 29},
+		"darwin/amd64":  {"https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip", "35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e", "ffmpeg.martin-riedl.de", 34},
 		"windows/amd64": windowsBuild,
 		"windows/arm64": windowsBuild, // Windows on ARM runs x64 programs
 	}
 )
 
-// Find returns the ffmpeg in cacheDir, which it downloads if needed,
-// reporting progress from 0 to 1. One installed on the computer is never used,
-// as other versions may take the arguments differently.
-func Find(ctx context.Context, cacheDir string, progress func(float64)) (string, error) {
-	name, old := "ffmpeg-9.1", "ffmpeg-6.1.1" // which earlier versions downloaded
+// cachedAt is where Download puts the ffmpeg of a version in cacheDir.
+func cachedAt(cacheDir, version string) string {
+	name := "ffmpeg-" + version
 	if runtime.GOOS == "windows" {
-		name, old = name+".exe", old+".exe"
+		name += ".exe"
 	}
-	cached := filepath.Join(cacheDir, name)
+	return filepath.Join(cacheDir, name)
+}
+
+// Find returns the ffmpeg that Download put in cacheDir, or "" if there is none
+// that works. One installed on the computer is never used, as other versions
+// may take the arguments differently.
+func Find(ctx context.Context, cacheDir string) string {
+	cached := cachedAt(cacheDir, "9.1")
 	out, err := Command(ctx, cached, "-hide_banner", "-encoders").Output()
-	if err == nil && bytes.Contains(out, []byte(" libx264 ")) {
-		return cached, nil
+	if err != nil || !bytes.Contains(out, []byte(" libx264 ")) {
+		return ""
 	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
+	return cached
+}
+
+// Source tells what Download gets for this system: from which site, and how
+// many megabytes.
+func Source() (from string, megabytes int) {
+	b := builds[runtime.GOOS+"/"+runtime.GOARCH]
+	return b.from, b.megabytes
+}
+
+// Download puts ffmpeg in cacheDir and returns its path, reporting progress
+// from 0 to 1.
+func Download(ctx context.Context, cacheDir string, progress func(float64)) (string, error) {
+	cached := cachedAt(cacheDir, "9.1")
 	b, ok := builds[runtime.GOOS+"/"+runtime.GOARCH]
 	if !ok {
 		return "", errors.New("Instamark has no ffmpeg for this system.")
@@ -54,7 +74,7 @@ func Find(ctx context.Context, cacheDir string, progress func(float64)) (string,
 	if err := b.download(ctx, cached, progress); err != nil {
 		return "", fmt.Errorf("Could not download ffmpeg: %w", err)
 	}
-	os.Remove(filepath.Join(cacheDir, old))
+	os.Remove(cachedAt(cacheDir, "6.1.1")) // which earlier versions downloaded
 	return cached, nil
 }
 
@@ -115,6 +135,9 @@ func (b build) download(ctx context.Context, dst string, progress func(float64))
 		return err
 	}
 	if err := os.Chmod(program.Name(), 0o755); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil { // canceled while it was unpacked
 		return err
 	}
 	return os.Rename(program.Name(), dst)

@@ -94,7 +94,7 @@ func (a *app) videosNow() func() {
 // the focus undoes its own changes instead.
 func (a *app) shortcuts() {
 	ui.Shortcut(ui.Cmd, ui.KeyO, func() {
-		if !a.busy() {
+		if !a.busy() && a.phase.Peek() != missing {
 			a.chooseVideos()
 		}
 	})

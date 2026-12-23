@@ -139,12 +139,12 @@ func TestRealDownload(t *testing.T) {
 		t.Skip("INSTAMARK_DOWNLOAD is not set")
 	}
 	dir := t.TempDir()
-	program, err := ffmpeg.Find(t.Context(), dir, func(float64) {})
+	program, err := ffmpeg.Download(t.Context(), dir, func(float64) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := ffmpeg.Find(t.Context(), dir, func(float64) { t.Error("downloaded twice") }); again != program || err != nil {
-		t.Fatal(again, err)
+	if found := ffmpeg.Find(t.Context(), dir); found != program {
+		t.Fatalf("found %q, downloaded %q", found, program)
 	}
 	t.Setenv("INSTAMARK_FFMPEG", program)
 	t.Run("Export", TestExport)

@@ -98,7 +98,7 @@ func TestDropFolders(t *testing.T) {
 }
 
 func TestDropBadFolder(t *testing.T) {
-	a := newApp()
+	a := testApp("ffmpeg")
 	t.Cleanup(a.stop)
 	tt := ui.NewTester(a.view, 940, 620)
 	tt.DropFiles(onWindow, plant(t))
@@ -138,7 +138,7 @@ func TestCancelScan(t *testing.T) {
 		t.Errorf("listed %q, texts %q after canceling", listed(a), tt.Texts())
 	}
 
-	a = newApp()
+	a = testApp("ffmpeg")
 	tt = ui.NewTester(a.view, 940, 620)
 	a.addFrom([]string{other}, func() { t.Error("went on after it was canceled") })
 	a.stopWork() // the opening view's Cancel
